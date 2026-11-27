@@ -44,7 +44,9 @@
     "x": 0.0,
     "y": 0.74
   },
+  "hudAlwaysOnTop": false,
   "hudMiniRadarEnabled": true,
+  "hudWindowMode": "standalone",
   "minimapOverlayEnabled": true,
   "overlayEnabled": true,
   "recordTelemetry": true,

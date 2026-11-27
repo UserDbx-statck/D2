@@ -89,6 +89,8 @@ final class LiveCoordinator: @unchecked Sendable {
         if config.overlayEnabled || config.minimapOverlayEnabled {
             overlay.show(
                 showHUD: config.overlayEnabled,
+                hudWindowMode: config.hudWindowMode,
+                hudAlwaysOnTop: config.hudAlwaysOnTop,
                 showMiniRadarInHUD: config.hudMiniRadarEnabled,
                 showMinimapGhostOverlay: config.minimapOverlayEnabled,
                 minimapROI: config.minimapROI

@@ -279,12 +279,14 @@ struct HUDView: View {
 }
 
 final class OverlayWindowController {
-    private var hudPanel: NSPanel?
+    private var hudWindow: NSWindow?
     private var minimapPanel: NSPanel?
     let model = HUDStateModel()
 
     func show(
         showHUD: Bool,
+        hudWindowMode: String,
+        hudAlwaysOnTop: Bool,
         showMiniRadarInHUD: Bool,
         showMinimapGhostOverlay: Bool,
         minimapROI: NormalizedRect
@@ -296,19 +298,37 @@ final class OverlayWindowController {
             let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let fullFrame = screen?.frame ?? visibleFrame
 
-            if showHUD && self.hudPanel == nil {
-                let width: CGFloat = 350
-                let height: CGFloat = showMiniRadarInHUD ? 470 : 300
+            if showHUD && self.hudWindow == nil {
+                let width: CGFloat = 356
+                let height: CGFloat = showMiniRadarInHUD ? 490 : 320
                 let rect = NSRect(
-                    x: visibleFrame.maxX - width - 20,
+                    x: visibleFrame.maxX - width - 16,
                     y: visibleFrame.maxY - height - 20,
                     width: width,
                     height: height
                 )
-                let panel = Self.makeTransparentPanel(rect: rect)
-                panel.contentView = NSHostingView(rootView: HUDView(model: self.model))
-                panel.orderFrontRegardless()
-                self.hudPanel = panel
+
+                if hudWindowMode.lowercased() == "overlay" {
+                    let panel = Self.makeTransparentPanel(rect: rect)
+                    panel.contentView = NSHostingView(rootView: HUDView(model: self.model))
+                    panel.orderFrontRegardless()
+                    self.hudWindow = panel
+                } else {
+                    let win = NSWindow(
+                        contentRect: rect,
+                        styleMask: [.titled, .closable, .miniaturizable],
+                        backing: .buffered,
+                        defer: false
+                    )
+                    win.title = "DotaGankSense 局势面板"
+                    win.isReleasedWhenClosed = false
+                    win.isMovableByWindowBackground = true
+                    win.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.96)
+                    win.level = hudAlwaysOnTop ? .floating : .normal
+                    win.contentView = NSHostingView(rootView: HUDView(model: self.model))
+                    win.makeKeyAndOrderFront(nil)
+                    self.hudWindow = win
+                }
             }
 
             if showMinimapGhostOverlay && self.minimapPanel == nil {
@@ -323,8 +343,8 @@ final class OverlayWindowController {
 
     func close() {
         DispatchQueue.main.async {
-            self.hudPanel?.close()
-            self.hudPanel = nil
+            self.hudWindow?.close()
+            self.hudWindow = nil
             self.minimapPanel?.close()
             self.minimapPanel = nil
         }

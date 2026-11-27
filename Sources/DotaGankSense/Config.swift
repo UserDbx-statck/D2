@@ -47,9 +47,14 @@ struct AppConfig: Codable {
 
     var voiceAlertsEnabled: Bool = true
     var overlayEnabled: Bool = true
+    /// "standalone": normal draggable window placed beside the Dota 2 window (recommended for Windowed mode).
+    /// "overlay": transparent click-through floating panel over the top-right corner of the screen.
+    var hudWindowMode: String = "standalone"
+    /// Keep standalone HUD window above other windows (false = normal side-by-side window).
+    var hudAlwaysOnTop: Bool = false
     /// Direct transparent click-through overlay aligned to `minimapROI` (shows missing hero ghosts, timers, arrows, reach rings).
     var minimapOverlayEnabled: Bool = true
-    /// Compact 160x160 tactical mini-radar embedded inside the corner HUD panel.
+    /// Compact 156x156 tactical mini-radar embedded inside the HUD window.
     var hudMiniRadarEnabled: Bool = true
 
     /// Telemetry JSONL recording for replay backtesting & precision/recall tuning.

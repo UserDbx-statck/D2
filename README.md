@@ -47,7 +47,7 @@ Dota 2 客户端 (无边框窗口)
   - `GSIServer.swift`：原生 `Network.framework` 本地 HTTP 服务与 Dota 2 `.cfg` 生成器。
   - `MinimapCapture.swift`：原生 `ScreenCaptureKit` 屏幕区域采集与 PNG 模板加载。
   - `CodexAdvisor.swift`：非交互式调用本地 `codex exec` 并校验 JSON Schema 输出。
-  - `OverlayHUD.swift`：原生透明点击穿透悬浮窗（右上角状态面板 + 内嵌 156×156 迷你战术雷达 + 直接贴合 `minimapROI` 的小地图透明残影叠层）与中文语音播报。
+  - `OverlayHUD.swift`：支持独立可拖动旁栏窗口（默认 `hudWindowMode: "standalone"`，放在 Dota 2 窗口旁边或副屏不挡视野）或透明悬浮面板（`"overlay"`），另配直接贴合 `minimapROI` 的小地图透明残影叠层与中文语音播报。
   - `SimulationMode.swift`：离线合成小地图帧仿真与 Codex 联调模式。
   - `DotaGankSenseApp.swift`：CLI 入口与实时调度器。
 - `Tests/DotaGankSenseTests/GankCoreTests.swift`：核心引擎 XCTest 单元测试。
