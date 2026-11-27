@@ -17,6 +17,61 @@ float clamp01(float v) {
     return std::clamp(v, 0.0f, 1.0f);
 }
 
+// Bilinear resize RGBA template icon and apply an inner circular mask (radius 0.43)
+// so Dota 2's colored team ring / directional arrow around minimap icons doesn't hurt matching.
+TemplateIcon resize_template_icon(const TemplateIcon& src, int dst_w, int dst_h) {
+    TemplateIcon dst;
+    if (!src.valid() || dst_w < 8 || dst_h < 8 || dst_w > 64 || dst_h > 64) {
+        return dst;
+    }
+    dst.width = dst_w;
+    dst.height = dst_h;
+    dst.rgba.resize(static_cast<size_t>(dst_w) * static_cast<size_t>(dst_h) * 4, 0);
+
+    const float cx = 0.5f * static_cast<float>(dst_w - 1);
+    const float cy = 0.5f * static_cast<float>(dst_h - 1);
+    const float max_r2 = (0.43f * static_cast<float>(std::min(dst_w, dst_h))) *
+                         (0.43f * static_cast<float>(std::min(dst_w, dst_h)));
+
+    for (int y = 0; y < dst_h; ++y) {
+        const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(src.height) / static_cast<float>(dst_h) - 0.5f;
+        const int y0 = std::clamp(static_cast<int>(std::floor(sy)), 0, src.height - 1);
+        const int y1 = std::min(y0 + 1, src.height - 1);
+        const float fy = std::clamp(sy - static_cast<float>(y0), 0.0f, 1.0f);
+
+        for (int x = 0; x < dst_w; ++x) {
+            const float dx = static_cast<float>(x) - cx;
+            const float dy = static_cast<float>(y) - cy;
+            const size_t di = (static_cast<size_t>(y) * static_cast<size_t>(dst_w) + static_cast<size_t>(x)) * 4;
+            if (dx * dx + dy * dy > max_r2) {
+                dst.rgba[di + 3] = 0;
+                continue;
+            }
+
+            const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(src.width) / static_cast<float>(dst_w) - 0.5f;
+            const int x0 = std::clamp(static_cast<int>(std::floor(sx)), 0, src.width - 1);
+            const int x1 = std::min(x0 + 1, src.width - 1);
+            const float fx = std::clamp(sx - static_cast<float>(x0), 0.0f, 1.0f);
+
+            const auto sample = [&](int px, int py, int c) -> float {
+                return static_cast<float>(src.rgba[(static_cast<size_t>(py) * static_cast<size_t>(src.width) + static_cast<size_t>(px)) * 4 + static_cast<size_t>(c)]);
+            };
+
+            for (int c = 0; c < 4; ++c) {
+                const float v00 = sample(x0, y0, c);
+                const float v10 = sample(x1, y0, c);
+                const float v01 = sample(x0, y1, c);
+                const float v11 = sample(x1, y1, c);
+                const float v0 = v00 + (v10 - v00) * fx;
+                const float v1 = v01 + (v11 - v01) * fx;
+                const float v = v0 + (v1 - v0) * fy;
+                dst.rgba[di + static_cast<size_t>(c)] = static_cast<uint8_t>(std::clamp(std::lround(v), 0L, 255L));
+            }
+        }
+    }
+    return dst;
+}
+
 // Evaluate masked RGB normalized cross-correlation (returns [-1, 1]) at (ox, oy).
 float eval_masked_ncc(
     const uint8_t* frame_rgba,
@@ -148,6 +203,23 @@ bool MinimapTracker::register_enemy(
         hero.icon.width = width;
         hero.icon.height = height;
         hero.icon.rgba.assign(rgba, rgba + bytes);
+
+        // Precompute 3 scales (0.75x, 1.0x, 1.35x) to automatically adapt to Dota 2's minimap hero icon size slider.
+        hero.multi_scale_icons.clear();
+        hero.multi_scale_icons.push_back(hero.icon);
+        if (width >= 16 && height >= 16) {
+            const float scales[2] = {0.75f, 1.35f};
+            for (float s : scales) {
+                int sw = static_cast<int>(std::lround(static_cast<float>(width) * s));
+                int sh = static_cast<int>(std::lround(static_cast<float>(height) * s));
+                if (sw >= 12 && sw <= 48 && sw != width) {
+                    TemplateIcon scaled = resize_template_icon(hero.icon, sw, sh);
+                    if (scaled.valid()) {
+                        hero.multi_scale_icons.push_back(std::move(scaled));
+                    }
+                }
+            }
+        }
     }
     return true;
 }
@@ -298,8 +370,18 @@ bool MinimapTracker::process_frame_rgba(
 
     for (auto& hero : enemies_) {
         if (!hero.configured || !hero.icon.valid()) continue;
-        MatchResult res = find_template(rgba, width, height, stride_bytes, hero.icon, clamped_thresh);
-        update_enemy_state(hero, res.found, res.norm_x, res.norm_y, res.score, clock_time, paused);
+        MatchResult best;
+        if (hero.multi_scale_icons.empty()) {
+            best = find_template(rgba, width, height, stride_bytes, hero.icon, clamped_thresh);
+        } else {
+            for (const auto& tpl : hero.multi_scale_icons) {
+                MatchResult cand = find_template(rgba, width, height, stride_bytes, tpl, clamped_thresh);
+                if (cand.found && (!best.found || cand.score > best.score)) {
+                    best = cand;
+                }
+            }
+        }
+        update_enemy_state(hero, best.found, best.norm_x, best.norm_y, best.score, clock_time, paused);
     }
 
     return true;

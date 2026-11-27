@@ -34,6 +34,7 @@ struct TrackedHero {
     std::string name;
     float threat_weight = 1.0f;
     TemplateIcon icon;
+    std::vector<TemplateIcon> multi_scale_icons;
 
     bool ever_seen = false;
     bool visible_now = false;

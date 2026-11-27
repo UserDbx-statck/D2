@@ -42,6 +42,31 @@ enum OverlayGeometry {
     }
 }
 
+final class HeroIconCache {
+    static let shared = HeroIconCache()
+    private var cache: [String: NSImage] = [:]
+    private let lock = NSLock()
+    var baseDirectory: String = "Assets/heroes"
+
+    func image(for heroName: String) -> NSImage? {
+        let key = HeroLocalization.canonicalID(heroName)
+        lock.lock()
+        if let hit = cache[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let path = URL(fileURLWithPath: baseDirectory).appendingPathComponent("\(key).png").path
+        guard let img = NSImage(contentsOfFile: path) else { return nil }
+
+        lock.lock()
+        cache[key] = img
+        lock.unlock()
+        return img
+    }
+}
+
 final class HUDStateModel: ObservableObject {
     @Published var report: RiskReport?
     @Published var advice: CodexAdvice?
@@ -118,44 +143,56 @@ struct MinimapTacticalCanvas: View {
                                         .position(x: ex, y: ey)
                                 }
                             } else {
-                                // Missing hero: expanding reachable-radius ring + velocity arrow + ghost badge
-                                let reachNorm = min(0.38, max(0.04, CGFloat(e.missingSeconds) / 40.0))
-                                let ringDiameter = reachNorm * min(w, h) * 2.0
+                                // Missing hero: semi-transparent grayscale hero avatar with centered missing seconds
                                 let markerColor: Color = e.individualRisk >= 24 ? .red : (e.missingSeconds >= 8 ? .orange : .yellow)
+                                let iconDim: CGFloat = drawBackgroundGrid ? 20 : 26
 
-                                Circle()
-                                    .stroke(markerColor.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-                                    .frame(width: ringDiameter, height: ringDiameter)
-                                    .position(x: ex, y: ey)
-
-                                // Direction vector arrow before entering fog
+                                // Subtle direction vector arrow before entering fog
                                 let speed = hypot(e.velocityX, e.velocityY)
                                 if speed > 0.005 {
-                                    let scale = min(CGFloat(22.0), max(CGFloat(10.0), CGFloat(speed) * 260.0))
+                                    let scale = min(CGFloat(20.0), max(CGFloat(10.0), CGFloat(speed) * 240.0))
                                     let dx = CGFloat(e.velocityX / speed) * scale
                                     let dy = CGFloat(e.velocityY / speed) * scale
                                     Path { p in
                                         p.move(to: CGPoint(x: ex, y: ey))
                                         p.addLine(to: CGPoint(x: ex + dx, y: ey + dy))
                                     }
-                                    .stroke(markerColor.opacity(0.85), lineWidth: 1.8)
+                                    .stroke(markerColor.opacity(0.8), lineWidth: 1.6)
                                 }
 
-                                // Ghost dot + short hero tag + missing seconds
-                                VStack(spacing: 1) {
-                                    Circle()
-                                        .fill(markerColor.opacity(0.85))
-                                        .frame(width: 8, height: 8)
-                                        .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
-                                    Text("\(OverlayGeometry.shortHeroTag(e.heroName)) \(Int(e.missingSeconds))s")
-                                        .font(.system(size: drawBackgroundGrid ? 8 : 9, weight: .bold, design: .monospaced))
+                                ZStack {
+                                    if let nsImg = HeroIconCache.shared.image(for: e.heroName) {
+                                        Image(nsImage: nsImg)
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .aspectRatio(contentMode: .fit)
+                                            .frame(width: iconDim, height: iconDim)
+                                            .saturation(0.0)
+                                            .opacity(0.76)
+                                            .clipShape(Circle())
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(markerColor.opacity(0.85), lineWidth: 1.5)
+                                            )
+                                    } else {
+                                        Circle()
+                                            .fill(Color.black.opacity(0.72))
+                                            .frame(width: iconDim, height: iconDim)
+                                            .overlay(
+                                                Circle().stroke(markerColor.opacity(0.85), lineWidth: 1.5)
+                                            )
+                                    }
+
+                                    Text("\(Int(e.missingSeconds))s")
+                                        .font(.system(size: drawBackgroundGrid ? 8.5 : 10, weight: .heavy, design: .monospaced))
                                         .foregroundColor(.white)
-                                        .padding(.horizontal, 3)
-                                        .padding(.vertical, 1)
-                                        .background(Color.black.opacity(0.75))
+                                        .padding(.horizontal, 2)
+                                        .background(Color.black.opacity(0.55))
                                         .cornerRadius(3)
+                                        .shadow(color: .black, radius: 1.5, x: 0, y: 0)
                                 }
-                                .position(x: min(max(ex, 18), w - 18), y: min(max(ey, 14), h - 14))
+                                .position(x: min(max(ex, iconDim * 0.55), w - iconDim * 0.55),
+                                          y: min(max(ey, iconDim * 0.55), h - iconDim * 0.55))
                             }
                         }
                     }

@@ -38,7 +38,7 @@
   "gsiPort": 3001,
   "heroTemplateDir": "Assets/heroes",
   "localHeroTemplateFile": null,
-  "matchThreshold": 0.72,
+  "matchThreshold": 0.74,
   "minimapROI": {
     "height": 0.26,
     "width": 0.145,
@@ -55,7 +55,7 @@
   "targetWindowName": "dota",
   "teamIsRadiant": true,
   "telemetryLogDir": "Logs",
-  "templateIconSize": 20,
+  "templateIconSize": 26,
   "topBarDeadDetectionEnabled": true,
   "unreliableGoldWarnThreshold": 1000,
   "voiceAlertsEnabled": true

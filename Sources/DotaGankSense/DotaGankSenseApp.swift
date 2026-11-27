@@ -21,6 +21,7 @@ final class LiveCoordinator: @unchecked Sendable {
 
     init(config: AppConfig) {
         self.config = config
+        HeroIconCache.shared.baseDirectory = config.heroTemplateDir
         self.topBarDetector = TopBarDetector(saturationThreshold: config.deadPortraitSaturationThreshold)
         self.timingAdvisor = TimingAdvisor(unreliableGoldThreshold: config.unreliableGoldWarnThreshold)
         self.currentMatch.teamIsRadiant = config.teamIsRadiant
