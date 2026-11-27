@@ -1,0 +1,267 @@
+import AppKit
+import Foundation
+
+final class LiveCoordinator: @unchecked Sendable {
+    private let config: AppConfig
+    private let engine = GankEngineWrapper()
+    private var gsiServer: GSIServer?
+    private var capture: MinimapCapture?
+    private var codexAdvisor: CodexAdvisor?
+    private let overlay = OverlayWindowController()
+    private let voice = VoiceNotifier()
+
+    private let stateQueue = DispatchQueue(label: "dota.ganksense.coordinator")
+    private var currentMatch = MatchState()
+    private var aiInFlight = false
+
+    init(config: AppConfig) {
+        self.config = config
+        self.currentMatch.teamIsRadiant = config.teamIsRadiant
+        configureTemplates()
+        configureCodex()
+    }
+
+    private func configureTemplates() {
+        let baseDir = URL(fileURLWithPath: config.heroTemplateDir)
+        for (idx, enemy) in config.enemies.prefix(5).enumerated() {
+            var loaded: RGBAImage? = nil
+            if let file = enemy.templateFile {
+                let path = file.hasPrefix("/") ? file : baseDir.appendingPathComponent(file).path
+                loaded = TemplateLoader.loadRGBA(fromPath: path)
+            }
+            if let img = loaded {
+                engine.registerEnemy(
+                    slot: Int32(idx),
+                    name: enemy.name,
+                    threatWeight: enemy.threatWeight,
+                    rgba: img.rgba,
+                    width: Int32(img.width),
+                    height: Int32(img.height)
+                )
+                print("[Init] Loaded enemy template: \(enemy.name) (\(img.width)x\(img.height))")
+            } else {
+                engine.registerEnemy(slot: Int32(idx), name: enemy.name, threatWeight: enemy.threatWeight)
+                print("[Init] Registered enemy without template (missing PNG): \(enemy.name)")
+            }
+        }
+
+        if let localFile = config.localHeroTemplateFile {
+            let path = localFile.hasPrefix("/") ? localFile : baseDir.appendingPathComponent(localFile).path
+            if let img = TemplateLoader.loadRGBA(fromPath: path) {
+                engine.registerLocalTemplate(rgba: img.rgba, width: Int32(img.width), height: Int32(img.height))
+                print("[Init] Loaded local hero template (\(img.width)x\(img.height))")
+            }
+        }
+    }
+
+    private func configureCodex() {
+        guard config.codexEnabled else {
+            print("[Init] Codex advisor disabled by config.")
+            return
+        }
+        if let path = config.resolveCodexExecutable() {
+            do {
+                self.codexAdvisor = try CodexAdvisor(
+                    executablePath: path,
+                    model: config.codexModel,
+                    timeoutSeconds: config.codexTimeoutSeconds
+                )
+                print("[Init] Codex CLI ready: \(path)")
+            } catch {
+                print("[Init] Failed to initialize CodexAdvisor: \(error.localizedDescription)")
+            }
+        } else {
+            print("[Init] Warning: `codex` CLI not found; running with deterministic C++ risk engine only.")
+        }
+    }
+
+    func start() {
+        if config.overlayEnabled {
+            overlay.show()
+        }
+
+        let server = GSIServer(port: config.gsiPort, defaultRadiant: config.teamIsRadiant) { [weak self] state in
+            self?.handleGSIUpdate(state)
+        }
+        do {
+            try server.start()
+            self.gsiServer = server
+            print("[GSI] Listening on http://127.0.0.1:\(config.gsiPort)/")
+        } catch {
+            print("[GSI] Failed to start server: \(error.localizedDescription)")
+        }
+
+        let capturer = MinimapCapture(roi: config.minimapROI, fps: config.captureFPS) { [weak self] frame in
+            self?.handleMinimapFrame(frame)
+        }
+        self.capture = capturer
+        Task {
+            do {
+                try await capturer.start()
+                print("[Capture] ScreenCaptureKit minimap capture started at \(config.captureFPS) FPS.")
+            } catch {
+                print("[Capture] ScreenCaptureKit unavailable (check Screen Recording permission): \(error.localizedDescription)")
+                DispatchQueue.main.async {
+                    self.overlay.model.statusLine = "屏幕录制权限未开启，仅运行 GSI"
+                }
+            }
+        }
+    }
+
+    private func handleGSIUpdate(_ state: MatchState) {
+        stateQueue.async {
+            self.currentMatch = state
+            self.evaluateAndDispatch(latestFrame: nil)
+        }
+    }
+
+    private func handleMinimapFrame(_ frame: RGBAImage) {
+        stateQueue.async {
+            let snap = self.currentMatch
+            _ = self.engine.processMinimapRGBA(
+                rgba: frame.rgba,
+                width: Int32(frame.width),
+                height: Int32(frame.height),
+                strideBytes: Int32(frame.width * 4),
+                clockTime: snap.clockTime,
+                paused: snap.paused,
+                threshold: self.config.matchThreshold
+            )
+            self.evaluateAndDispatch(latestFrame: frame)
+        }
+    }
+
+    private func evaluateAndDispatch(latestFrame: RGBAImage?) {
+        guard let report = engine.evaluate(state: currentMatch, aiCooldownSeconds: config.codexCooldownSeconds) else {
+            return
+        }
+
+        DispatchQueue.main.async {
+            self.overlay.model.report = report
+        }
+
+        if report.shouldTriggerAI, !aiInFlight, let advisor = codexAdvisor {
+            aiInFlight = true
+            engine.markAIDispatched(clockTime: currentMatch.clockTime)
+            let matchCopy = currentMatch
+
+            var tempImagePath: String? = nil
+            if config.codexAttachMinimapImage, let frame = latestFrame {
+                let path = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("DotaGankSense/minimap_\(Int(Date().timeIntervalSince1970)).png").path
+                if TemplateLoader.writePNG(image: frame, toPath: path) {
+                    tempImagePath = path
+                }
+            }
+
+            DispatchQueue.main.async {
+                self.overlay.model.isAnalyzingAI = true
+            }
+
+            Task {
+                defer {
+                    if let p = tempImagePath { try? FileManager.default.removeItem(atPath: p) }
+                    self.stateQueue.async { self.aiInFlight = false }
+                    DispatchQueue.main.async { self.overlay.model.isAnalyzingAI = false }
+                }
+                do {
+                    let advice = try await advisor.analyze(match: matchCopy, report: report, minimapImagePath: tempImagePath)
+                    print("[Codex] \(advice.verdict) (\(advice.gankProbability)%): \(advice.calloutZH)")
+                    DispatchQueue.main.async {
+                        self.overlay.model.advice = advice
+                    }
+                    if self.config.voiceAlertsEnabled && advice.verdict != "SAFE" {
+                        self.voice.speak(advice.calloutZH)
+                    }
+                } catch {
+                    print("[Codex] Error: \(error.localizedDescription)")
+                }
+            }
+        } else if config.voiceAlertsEnabled && report.riskLevel == .critical && codexAdvisor == nil {
+            voice.speak("注意撤退，多名敌方消失，当前收线风险极高")
+        }
+    }
+}
+
+func printUsage() {
+    print("""
+    DotaGankSense (macOS Swift + C++20 + Local Codex CLI)
+
+    Usage:
+      DotaGankSense --run [--config path/to/config.json]
+      DotaGankSense --simulate [--test-codex] [--config path/to/config.json]
+      DotaGankSense --write-config path/to/config.json
+      DotaGankSense --write-gsi-cfg path/to/gamestate_integration_ganksense.cfg [--port 3001]
+      DotaGankSense --help
+    """)
+}
+
+@main
+struct DotaGankSenseCLI {
+    static func main() async {
+        let args = CommandLine.arguments
+        if args.contains("--help") || args.contains("-h") || args.count == 1 {
+            printUsage()
+            return
+        }
+
+        var config = AppConfig()
+        if let idx = args.firstIndex(of: "--config"), idx + 1 < args.count {
+            let path = args[idx + 1]
+            do {
+                config = try AppConfig.load(from: path)
+            } catch {
+                fputs("Failed to load config from \(path): \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+        }
+
+        if let idx = args.firstIndex(of: "--write-config"), idx + 1 < args.count {
+            let outPath = args[idx + 1]
+            do {
+                try config.save(to: outPath)
+                print("Wrote default config to \(outPath)")
+            } catch {
+                fputs("Failed to write config: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+            return
+        }
+
+        if let idx = args.firstIndex(of: "--write-gsi-cfg"), idx + 1 < args.count {
+            let outPath = args[idx + 1]
+            var port = config.gsiPort
+            if let pIdx = args.firstIndex(of: "--port"), pIdx + 1 < args.count, let parsed = UInt16(args[pIdx + 1]) {
+                port = parsed
+            }
+            let content = GSIServer.generateGSIConfig(port: port)
+            do {
+                let url = URL(fileURLWithPath: outPath)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try content.write(to: url, atomically: true, encoding: .utf8)
+                print("Wrote Dota 2 GSI config to \(outPath) (port \(port))")
+            } catch {
+                fputs("Failed to write GSI config: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+            return
+        }
+
+        if args.contains("--simulate") {
+            let useCodex = args.contains("--test-codex")
+            let code = await SimulationMode.run(config: config, invokeCodex: useCodex)
+            exit(code)
+        }
+
+        if args.contains("--run") {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            let coordinator = LiveCoordinator(config: config)
+            coordinator.start()
+            app.run()
+            return
+        }
+
+        printUsage()
+    }
+}

@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+config.json
+Assets/heroes/*.png
+!Assets/heroes/.gitkeep
+*.log

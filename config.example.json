@@ -1,0 +1,49 @@
+{
+  "captureFPS": 3.0,
+  "codexAttachMinimapImage": false,
+  "codexCooldownSeconds": 14.0,
+  "codexEnabled": true,
+  "codexExecutable": null,
+  "codexModel": null,
+  "codexTimeoutSeconds": 18.0,
+  "enemies": [
+    {
+      "name": "Spirit Breaker",
+      "templateFile": "spirit_breaker.png",
+      "threatWeight": 1.5
+    },
+    {
+      "name": "Shadow Fiend",
+      "templateFile": "shadow_fiend.png",
+      "threatWeight": 1.1
+    },
+    {
+      "name": "Earthshaker",
+      "templateFile": "earthshaker.png",
+      "threatWeight": 1.35
+    },
+    {
+      "name": "Bounty Hunter",
+      "templateFile": "bounty_hunter.png",
+      "threatWeight": 1.45
+    },
+    {
+      "name": "Faceless Void",
+      "templateFile": "faceless_void.png",
+      "threatWeight": 1.0
+    }
+  ],
+  "gsiPort": 3001,
+  "heroTemplateDir": "Assets/heroes",
+  "localHeroTemplateFile": null,
+  "matchThreshold": 0.72,
+  "minimapROI": {
+    "height": 0.26,
+    "width": 0.145,
+    "x": 0.0,
+    "y": 0.74
+  },
+  "overlayEnabled": true,
+  "teamIsRadiant": true,
+  "voiceAlertsEnabled": true
+}

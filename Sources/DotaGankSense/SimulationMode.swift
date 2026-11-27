@@ -1,0 +1,205 @@
+import Foundation
+
+enum SimulationMode {
+    /// Runs an offline end-to-end check without Dota 2 installed:
+    /// 1) Generates synthetic RGBA hero templates & minimap frames.
+    /// 2) Verifies C++ template tracking + fog disappearance + missing_seconds accrual.
+    /// 3) Evaluates gank/farm risk escalation.
+    /// 4) Optionally invokes local `codex exec` if `invokeCodex == true`.
+    static func run(config: AppConfig, invokeCodex: Bool) async -> Int32 {
+        print("[Simulate] Starting offline DotaGankSense pipeline verification...")
+
+        let engine = GankEngineWrapper()
+        let iconSize: Int32 = 16
+        let mapSize: Int32 = 160
+
+        // Create 3 distinct synthetic hero icons (distinct color + geometric pattern)
+        let tplSB = makeSyntheticIcon(size: Int(iconSize), r: 40, g: 130, b: 245, pattern: 0)
+        let tplSF = makeSyntheticIcon(size: Int(iconSize), r: 235, g: 55, b: 45, pattern: 1)
+        let tplBH = makeSyntheticIcon(size: Int(iconSize), r: 235, g: 185, b: 35, pattern: 2)
+        let tplLocal = makeSyntheticIcon(size: Int(iconSize), r: 50, g: 225, b: 95, pattern: 3)
+
+        engine.registerEnemy(slot: 0, name: "Spirit Breaker", threatWeight: 1.5, rgba: tplSB, width: iconSize, height: iconSize)
+        engine.registerEnemy(slot: 1, name: "Shadow Fiend", threatWeight: 1.15, rgba: tplSF, width: iconSize, height: iconSize)
+        engine.registerEnemy(slot: 2, name: "Bounty Hunter", threatWeight: 1.45, rgba: tplBH, width: iconSize, height: iconSize)
+        engine.registerLocalTemplate(rgba: tplLocal, width: iconSize, height: iconSize)
+
+        // Frame 1 (t = 600s): all 3 enemies visible in lanes/river, player farming deep bot lane (Radiant)
+        var frame1 = makeBackgroundMap(size: Int(mapSize))
+        blitIcon(into: &frame1, mapSize: Int(mapSize), icon: tplLocal, iconSize: Int(iconSize), cx: 136, cy: 112)
+        blitIcon(into: &frame1, mapSize: Int(mapSize), icon: tplSB, iconSize: Int(iconSize), cx: 52, cy: 48)
+        blitIcon(into: &frame1, mapSize: Int(mapSize), icon: tplSF, iconSize: Int(iconSize), cx: 80, cy: 80)
+        blitIcon(into: &frame1, mapSize: Int(mapSize), icon: tplBH, iconSize: Int(iconSize), cx: 112, cy: 104)
+
+        let ok1 = engine.processMinimapRGBA(
+            rgba: frame1,
+            width: mapSize,
+            height: mapSize,
+            strideBytes: mapSize * 4,
+            clockTime: 600.0,
+            paused: false,
+            threshold: 0.72
+        )
+
+        var match = MatchState()
+        match.clockTime = 600.0
+        match.daytime = false
+        match.teamIsRadiant = true
+        match.localHeroName = "juggernaut"
+        match.localLevel = 11
+        match.localHPPercent = 0.62
+        match.hasTPReady = true
+        match.hasBKBReady = false
+        match.hasEscapeReady = false
+
+        guard ok1, let r1 = engine.evaluate(state: match, aiCooldownSeconds: config.codexCooldownSeconds) else {
+            print("[Simulate] FAIL: Frame 1 evaluation failed.")
+            return 1
+        }
+        print(String(format: "[Simulate] t=600s (all visible): gank=%.1f farm=%.1f missing=%d/%d local=%@",
+                     r1.gankRiskScore, r1.farmRiskScore, r1.missingEnemyCount, r1.trackedEnemyCount, r1.localZone))
+
+        // Frame 2 (t = 602s): SB & SF move toward bot river before disappearing
+        var frame2 = makeBackgroundMap(size: Int(mapSize))
+        blitIcon(into: &frame2, mapSize: Int(mapSize), icon: tplLocal, iconSize: Int(iconSize), cx: 138, cy: 110)
+        blitIcon(into: &frame2, mapSize: Int(mapSize), icon: tplSB, iconSize: Int(iconSize), cx: 64, cy: 60)
+        blitIcon(into: &frame2, mapSize: Int(mapSize), icon: tplSF, iconSize: Int(iconSize), cx: 92, cy: 90)
+        // BH already enters fog
+        _ = engine.processMinimapRGBA(
+            rgba: frame2,
+            width: mapSize,
+            height: mapSize,
+            strideBytes: mapSize * 4,
+            clockTime: 602.0,
+            paused: false,
+            threshold: 0.72
+        )
+
+        // Frame 3 (t = 618s): All 3 enemies missing in fog for 16-18s while player pushes deep bot lane
+        var frame3 = makeBackgroundMap(size: Int(mapSize))
+        blitIcon(into: &frame3, mapSize: Int(mapSize), icon: tplLocal, iconSize: Int(iconSize), cx: 140, cy: 102)
+        _ = engine.processMinimapRGBA(
+            rgba: frame3,
+            width: mapSize,
+            height: mapSize,
+            strideBytes: mapSize * 4,
+            clockTime: 618.0,
+            paused: false,
+            threshold: 0.72
+        )
+
+        match.clockTime = 618.0
+        match.localHPPercent = 0.48
+        guard let r3 = engine.evaluate(state: match, aiCooldownSeconds: config.codexCooldownSeconds) else {
+            print("[Simulate] FAIL: Frame 3 evaluation failed.")
+            return 1
+        }
+
+        print(String(format: "[Simulate] t=618s (3 missing): gank=%.1f farm=%.1f level=%@ missing=%d/%d triggerAI=%@",
+                     r3.gankRiskScore, r3.farmRiskScore, r3.riskLevel.labelZH,
+                     r3.missingEnemyCount, r3.trackedEnemyCount, r3.shouldTriggerAI ? "true" : "false"))
+        for e in r3.enemies {
+            print(String(format: "  - %-15s visible=%@ missing=%4.1fs last_seen=%@ (%.2f,%.2f) sub_risk=%.1f",
+                         (e.heroName as NSString).utf8String!,
+                         e.visibleNow ? "Y" : "N",
+                         e.missingSeconds,
+                         e.lastSeenZone,
+                         e.lastSeenX,
+                         e.lastSeenY,
+                         e.individualRisk))
+        }
+
+        guard r1.missingEnemyCount == 0, r3.missingEnemyCount == 3, r3.gankRiskScore > r1.gankRiskScore + 30.0, r3.shouldTriggerAI else {
+            print("[Simulate] FAIL: Risk escalation did not meet expected thresholds.")
+            return 1
+        }
+
+        if invokeCodex {
+            guard let codexPath = config.resolveCodexExecutable() else {
+                print("[Simulate] FAIL: Local `codex` CLI not found.")
+                return 1
+            }
+            print("[Simulate] Invoking local Codex CLI at: \(codexPath)")
+            do {
+                let advisor = try CodexAdvisor(
+                    executablePath: codexPath,
+                    model: config.codexModel,
+                    timeoutSeconds: config.codexTimeoutSeconds
+                )
+                let advice = try await advisor.analyze(match: match, report: r3)
+                print("[Simulate] Codex verdict: \(advice.verdict) (\(advice.gankProbability)%)")
+                print("[Simulate] Farm summary:  \(advice.farmRiskSummary)")
+                print("[Simulate] Threats:       \(advice.primaryThreats.joined(separator: ", "))")
+                print("[Simulate] Callout (ZH):  \(advice.calloutZH)")
+            } catch {
+                print("[Simulate] Codex invocation failed: \(error.localizedDescription)")
+                return 2
+            }
+        }
+
+        print("[Simulate] PASS.")
+        return 0
+    }
+
+    private static func makeBackgroundMap(size: Int) -> [UInt8] {
+        var buf = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let idx = (y * size + x) * 4
+                // Dark terrain gradient (mimics Dota minimap fogged terrain)
+                buf[idx] = UInt8(18 + (x * 12) / size)
+                buf[idx + 1] = UInt8(24 + (y * 16) / size)
+                buf[idx + 2] = UInt8(22 + ((x + y) * 10) / (2 * size))
+                buf[idx + 3] = 255
+            }
+        }
+        return buf
+    }
+
+    private static func makeSyntheticIcon(size: Int, r: UInt8, g: UInt8, b: UInt8, pattern: Int) -> [UInt8] {
+        var buf = [UInt8](repeating: 0, count: size * size * 4)
+        let center = Double(size - 1) / 2.0
+        let radius = Double(size) * 0.45
+
+        for y in 0..<size {
+            for x in 0..<size {
+                let dx = Double(x) - center
+                let dy = Double(y) - center
+                if dx * dx + dy * dy > radius * radius { continue }
+                let idx = (y * size + x) * 4
+                let stripe: Bool
+                switch pattern {
+                case 0: stripe = (x + y) % 4 < 2
+                case 1: stripe = (x % 4) < 2
+                case 2: stripe = (y % 4) < 2
+                default: stripe = abs(dx) < 2.2 || abs(dy) < 2.2
+                }
+                buf[idx] = stripe ? r : UInt8(min(255, Int(r) / 3 + 20))
+                buf[idx + 1] = stripe ? g : UInt8(min(255, Int(g) / 3 + 20))
+                buf[idx + 2] = stripe ? b : UInt8(min(255, Int(b) / 3 + 20))
+                buf[idx + 3] = 255
+            }
+        }
+        return buf
+    }
+
+    private static func blitIcon(into map: inout [UInt8], mapSize: Int, icon: [UInt8], iconSize: Int, cx: Int, cy: Int) {
+        let ox = cx - iconSize / 2
+        let oy = cy - iconSize / 2
+        for y in 0..<iconSize {
+            let my = oy + y
+            if my < 0 || my >= mapSize { continue }
+            for x in 0..<iconSize {
+                let mx = ox + x
+                if mx < 0 || mx >= mapSize { continue }
+                let si = (y * iconSize + x) * 4
+                if icon[si + 3] <= 128 { continue }
+                let di = (my * mapSize + mx) * 4
+                map[di] = icon[si]
+                map[di + 1] = icon[si + 1]
+                map[di + 2] = icon[si + 2]
+                map[di + 3] = 255
+            }
+        }
+    }
+}
