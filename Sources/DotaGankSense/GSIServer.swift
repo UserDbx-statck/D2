@@ -114,64 +114,115 @@ final class GSIServer {
             if let ns = map["nightstalker_night"] as? Bool { state.nightstalkerNight = ns }
         }
 
-        if let player = root["player"] as? [String: Any] {
-            if let team = player["team_name"] as? String {
-                state.teamIsRadiant = (team.lowercased() == "radiant")
+        // Detect Spectator / Replay mode (nested `team2` / `team3` dictionaries) vs Live Player mode (flat dicts)
+        if let heroRoot = root["hero"] as? [String: Any],
+           (heroRoot["team2"] != nil || heroRoot["team3"] != nil) {
+            if let (teamKey, playerKey, heroDict) = findSelectedSpectatorHero(heroRoot: heroRoot) {
+                state.teamIsRadiant = (teamKey == "team2")
+                applyHeroDict(heroDict, to: &state)
+
+                if let playerRoot = root["player"] as? [String: Any],
+                   let teamPlayers = playerRoot[teamKey] as? [String: Any],
+                   let playerDict = teamPlayers[playerKey] as? [String: Any] {
+                    applyPlayerDict(playerDict, to: &state)
+                }
+
+                if let itemsRoot = root["items"] as? [String: Any],
+                   let teamItems = itemsRoot[teamKey] as? [String: Any],
+                   let itemDict = teamItems[playerKey] as? [String: Any] {
+                    applyItemsDict(itemDict, to: &state)
+                }
             }
-            if let g = numberAsDouble(player["gold"]) { state.goldTotal = Int32(max(0, g)) }
-            if let gr = numberAsDouble(player["gold_reliable"]) { state.goldReliable = Int32(max(0, gr)) }
-            if let gu = numberAsDouble(player["gold_unreliable"]) { state.goldUnreliable = Int32(max(0, gu)) }
+            return state
+        }
+
+        if let player = root["player"] as? [String: Any] {
+            applyPlayerDict(player, to: &state)
         }
 
         if let hero = root["hero"] as? [String: Any] {
-            if let name = hero["name"] as? String {
-                state.localHeroName = name.replacingOccurrences(of: "npc_dota_hero_", with: "")
-            }
-            if let alive = hero["alive"] as? Bool { state.localHeroAlive = alive }
-            if let hpPct = numberAsDouble(hero["health_percent"]) {
-                state.localHPPercent = Float(min(max(hpPct / 100.0, 0.0), 1.0))
-            }
-            if let mpPct = numberAsDouble(hero["mana_percent"]) {
-                state.localManaPercent = Float(min(max(mpPct / 100.0, 0.0), 1.0))
-            }
-            if let lvl = numberAsDouble(hero["level"]) { state.localLevel = Int32(lvl) }
-
-            // Some modes expose xpos/ypos; map Dota world coords roughly [-8200, 8200] to [0, 1]
-            if let wx = numberAsDouble(hero["xpos"]), let wy = numberAsDouble(hero["ypos"]) {
-                let nx = Float((wx + 8200.0) / 16400.0)
-                let ny = Float(1.0 - (wy + 8200.0) / 16400.0)
-                if nx >= 0, nx <= 1, ny >= 0, ny <= 1 {
-                    state.hasLocalPos = true
-                    state.localPosX = nx
-                    state.localPosY = ny
-                }
-            }
+            applyHeroDict(hero, to: &state)
         }
 
         if let items = root["items"] as? [String: Any] {
-            var bkbReady = false
-            var tpReady = false
-            var escapeItemReady = false
-            for (_, val) in items {
-                guard let item = val as? [String: Any],
-                      let name = item["name"] as? String else { continue }
-                let cd = numberAsDouble(item["cooldown"]) ?? 0
-                let canCast = (item["can_cast"] as? Bool) ?? (cd <= 0.1)
-                if !canCast { continue }
-                if name.contains("black_king_bar") { bkbReady = true }
-                if name.contains("tpscroll") || name.contains("travel_boots") { tpReady = true }
-                if name.contains("blink") || name.contains("force_staff") ||
-                   name.contains("invis_sword") || name.contains("silver_edge") ||
-                   name.contains("hurricane_pike") || name.contains("manta") {
-                    escapeItemReady = true
-                }
-            }
-            state.hasBKBReady = bkbReady
-            state.hasTPReady = tpReady
-            state.hasEscapeReady = escapeItemReady
+            applyItemsDict(items, to: &state)
         }
 
         return state
+    }
+
+    private func findSelectedSpectatorHero(heroRoot: [String: Any]) -> (String, String, [String: Any])? {
+        var fallback: (String, String, [String: Any])? = nil
+        for teamKey in ["team2", "team3"] {
+            guard let teamDict = heroRoot[teamKey] as? [String: Any] else { continue }
+            for playerKey in teamDict.keys.sorted() {
+                guard let heroDict = teamDict[playerKey] as? [String: Any] else { continue }
+                if fallback == nil {
+                    fallback = (teamKey, playerKey, heroDict)
+                }
+                if (heroDict["selected_unit"] as? Bool) == true {
+                    return (teamKey, playerKey, heroDict)
+                }
+            }
+        }
+        return fallback
+    }
+
+    private func applyPlayerDict(_ player: [String: Any], to state: inout MatchState) {
+        if let team = player["team_name"] as? String {
+            state.teamIsRadiant = (team.lowercased() == "radiant")
+        }
+        if let g = numberAsDouble(player["gold"]) { state.goldTotal = Int32(max(0, g)) }
+        if let gr = numberAsDouble(player["gold_reliable"]) { state.goldReliable = Int32(max(0, gr)) }
+        if let gu = numberAsDouble(player["gold_unreliable"]) { state.goldUnreliable = Int32(max(0, gu)) }
+    }
+
+    private func applyHeroDict(_ hero: [String: Any], to state: inout MatchState) {
+        if let name = hero["name"] as? String {
+            state.localHeroName = name.replacingOccurrences(of: "npc_dota_hero_", with: "")
+        }
+        if let alive = hero["alive"] as? Bool { state.localHeroAlive = alive }
+        if let hpPct = numberAsDouble(hero["health_percent"]) {
+            state.localHPPercent = Float(min(max(hpPct / 100.0, 0.0), 1.0))
+        }
+        if let mpPct = numberAsDouble(hero["mana_percent"]) {
+            state.localManaPercent = Float(min(max(mpPct / 100.0, 0.0), 1.0))
+        }
+        if let lvl = numberAsDouble(hero["level"]) { state.localLevel = Int32(lvl) }
+
+        // Map Dota world coords roughly [-8200, 8200] to normalized [0, 1] (top-left origin)
+        if let wx = numberAsDouble(hero["xpos"]), let wy = numberAsDouble(hero["ypos"]) {
+            let nx = Float((wx + 8200.0) / 16400.0)
+            let ny = Float(1.0 - (wy + 8200.0) / 16400.0)
+            if nx >= 0, nx <= 1, ny >= 0, ny <= 1 {
+                state.hasLocalPos = true
+                state.localPosX = nx
+                state.localPosY = ny
+            }
+        }
+    }
+
+    private func applyItemsDict(_ items: [String: Any], to state: inout MatchState) {
+        var bkbReady = false
+        var tpReady = false
+        var escapeItemReady = false
+        for (_, val) in items {
+            guard let item = val as? [String: Any],
+                  let name = item["name"] as? String else { continue }
+            let cd = numberAsDouble(item["cooldown"]) ?? 0
+            let canCast = (item["can_cast"] as? Bool) ?? (cd <= 0.1)
+            if !canCast { continue }
+            if name.contains("black_king_bar") { bkbReady = true }
+            if name.contains("tpscroll") || name.contains("travel_boots") { tpReady = true }
+            if name.contains("blink") || name.contains("force_staff") ||
+               name.contains("invis_sword") || name.contains("silver_edge") ||
+               name.contains("hurricane_pike") || name.contains("manta") {
+                escapeItemReady = true
+            }
+        }
+        state.hasBKBReady = bkbReady
+        state.hasTPReady = tpReady
+        state.hasEscapeReady = escapeItemReady
     }
 
     private func numberAsDouble(_ any: Any?) -> Double? {

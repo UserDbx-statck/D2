@@ -263,6 +263,43 @@ enum SimulationMode {
                        alertsRune.contains(where: { $0.key == "rune_3" }) &&
                        roshText.contains("肉山")
 
+        // Spectator / Replay GSI JSON parsing check (team2/team3 nested + selected_unit: true)
+        let replayJSON = """
+        {
+          "map": {"clock_time": 612, "paused": false, "daytime": false},
+          "player": {
+            "team3": {
+              "player7": {"gold": 2100, "gold_reliable": 680, "gold_unreliable": 1420}
+            }
+          },
+          "hero": {
+            "team2": {
+              "player0": {"name": "npc_dota_hero_axe", "alive": true, "health_percent": 90, "selected_unit": false}
+            },
+            "team3": {
+              "player7": {"name": "npc_dota_hero_morphling", "alive": true, "level": 12, "health_percent": 45, "mana_percent": 60, "xpos": 0, "ypos": 0, "selected_unit": true}
+            }
+          },
+          "items": {
+            "team3": {
+              "player7": {
+                "slot0": {"name": "item_black_king_bar", "cooldown": 0, "can_cast": true},
+                "teleport0": {"name": "item_tpscroll", "cooldown": 0, "can_cast": true}
+              }
+            }
+          }
+        }
+        """
+        let gsiParser = GSIServer(port: 3001, onUpdate: { _ in })
+        let parsedReplay = gsiParser.parseGSIJSON(Data(replayJSON.utf8))
+        let replayGSIOK = (parsedReplay != nil) &&
+                          parsedReplay!.teamIsRadiant == false &&
+                          parsedReplay!.localHeroName == "morphling" &&
+                          abs(parsedReplay!.localHPPercent - 0.45) < 0.01 &&
+                          parsedReplay!.goldUnreliable == 1420 &&
+                          parsedReplay!.hasBKBReady &&
+                          parsedReplay!.hasTPReady
+
         return summary.totalEvents == 2 &&
                summary.truePositives == 1 &&
                summary.falseNegatives == 1 &&
@@ -276,7 +313,8 @@ enum SimulationMode {
                geometryOK &&
                winGeometryOK &&
                topBarOK &&
-               timingOK
+               timingOK &&
+               replayGSIOK
     }
 
     private static func makeTopBarStrip(deadSlots: Set<Int>) -> RGBAImage {
