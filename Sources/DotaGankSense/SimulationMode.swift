@@ -293,12 +293,31 @@ enum SimulationMode {
         let gsiParser = GSIServer(port: 3001, onUpdate: { _ in })
         let parsedReplay = gsiParser.parseGSIJSON(Data(replayJSON.utf8))
         let replayGSIOK = (parsedReplay != nil) &&
+                          parsedReplay!.isSpectatorMode &&
                           parsedReplay!.teamIsRadiant == false &&
                           parsedReplay!.localHeroName == "morphling" &&
+                          parsedReplay!.spectatorEnemies.count == 1 &&
+                          parsedReplay!.spectatorEnemies[0].heroID == "axe" &&
                           abs(parsedReplay!.localHPPercent - 0.45) < 0.01 &&
                           parsedReplay!.goldUnreliable == 1420 &&
                           parsedReplay!.hasBKBReady &&
                           parsedReplay!.hasTPReady
+
+        // Issue #5 localization & untrackable (no template) check
+        let locOK = HeroLocalization.displayNameZH("bristleback") == "刚背兽" &&
+                    HeroLocalization.displayNameZH("nevermore") == "影魔" &&
+                    HeroLocalization.displayNameZH("unknown_custom_hero") == "unknown_custom_hero"
+
+        let noTplEngine = GankEngineWrapper()
+        noTplEngine.registerEnemy(slot: 0, name: "pudge", threatWeight: 1.4) // no PNG template
+        var noTplMatch = MatchState()
+        noTplMatch.clockTime = 120.0
+        let noTplReport = noTplEngine.evaluate(state: noTplMatch, aiCooldownSeconds: 12.0)
+        let noTplOK = (noTplReport != nil) &&
+                      noTplReport!.missingEnemyCount == 0 &&
+                      noTplReport!.enemies.count == 1 &&
+                      !noTplReport!.enemies[0].hasTemplate &&
+                      noTplReport!.enemies[0].lastSeenZone == "No Template"
 
         return summary.totalEvents == 2 &&
                summary.truePositives == 1 &&
@@ -314,7 +333,9 @@ enum SimulationMode {
                winGeometryOK &&
                topBarOK &&
                timingOK &&
-               replayGSIOK
+               replayGSIOK &&
+               locOK &&
+               noTplOK
     }
 
     private static func makeTopBarStrip(deadSlots: Set<Int>) -> RGBAImage {

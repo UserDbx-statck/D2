@@ -17,12 +17,19 @@ enum RiskLevel: Int32, Codable {
     }
 }
 
+struct SpectatorEnemyInfo: Codable, Equatable {
+    let heroID: String
+    let alive: Bool
+}
+
 struct MatchState: Codable {
     var clockTime: Double = 0
     var paused: Bool = false
     var daytime: Bool = true
     var nightstalkerNight: Bool = false
     var teamIsRadiant: Bool = true
+    var isSpectatorMode: Bool = false
+    var spectatorEnemies: [SpectatorEnemyInfo] = []
     var localHeroName: String = "Unknown"
     var localHeroAlive: Bool = true
     var localHPPercent: Float = 1.0
@@ -45,6 +52,7 @@ struct EnemyStatus: Codable, Identifiable {
     let everSeen: Bool
     let visibleNow: Bool
     let isDead: Bool
+    let hasTemplate: Bool
     let confidence: Float
     let lastSeenX: Float
     let lastSeenY: Float
@@ -213,6 +221,7 @@ final class GankEngineWrapper {
                         everSeen: e.ever_seen,
                         visibleNow: e.visible_now,
                         isDead: e.is_dead,
+                        hasTemplate: e.has_template,
                         confidence: e.confidence,
                         lastSeenX: e.last_seen_x,
                         lastSeenY: e.last_seen_y,

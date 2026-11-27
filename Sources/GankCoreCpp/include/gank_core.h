@@ -43,6 +43,7 @@ typedef struct {
     bool ever_seen;
     bool visible_now;
     bool is_dead;
+    bool has_template;
     float confidence;
     float last_seen_x;            // normalized [0, 1], origin top-left
     float last_seen_y;            // normalized [0, 1], origin top-left

@@ -16,6 +16,7 @@ final class LiveCoordinator: @unchecked Sendable {
 
     private let stateQueue = DispatchQueue(label: "dota.ganksense.coordinator")
     private var currentMatch = MatchState()
+    private var activeEnemyIDs: [String] = []
     private var aiInFlight = false
 
     init(config: AppConfig) {
@@ -209,7 +210,46 @@ final class LiveCoordinator: @unchecked Sendable {
     private func handleGSIUpdate(_ state: MatchState) {
         stateQueue.async {
             self.currentMatch = state
+            if state.isSpectatorMode && !state.spectatorEnemies.isEmpty {
+                self.syncSpectatorEnemyRoster(state)
+            }
             self.evaluateAndDispatch(latestFrame: nil)
+        }
+    }
+
+    private func syncSpectatorEnemyRoster(_ state: MatchState) {
+        let newIDs = state.spectatorEnemies.map { $0.heroID }
+        if newIDs != activeEnemyIDs {
+            activeEnemyIDs = newIDs
+            engine.reset()
+            let baseDir = URL(fileURLWithPath: config.heroTemplateDir)
+            for (idx, enemy) in state.spectatorEnemies.prefix(5).enumerated() {
+                let pngPath = baseDir.appendingPathComponent("\(enemy.heroID).png").path
+                let weight = HeroLocalization.defaultThreatWeight(for: enemy.heroID)
+                if let img = TemplateLoader.loadRGBA(fromPath: pngPath) {
+                    engine.registerEnemy(
+                        slot: Int32(idx),
+                        name: enemy.heroID,
+                        threatWeight: weight,
+                        rgba: img.rgba,
+                        width: Int32(img.width),
+                        height: Int32(img.height)
+                    )
+                } else {
+                    engine.registerEnemy(slot: Int32(idx), name: enemy.heroID, threatWeight: weight)
+                }
+            }
+            let zhList = newIDs.map { HeroLocalization.displayNameZH($0) }.joined(separator: ", ")
+            print("[Replay] Synced enemy roster from GSI (\(state.teamIsRadiant ? "Dire" : "Radiant")): \(zhList)")
+        }
+        // Sync exact alive/dead state from Replay GSI directly
+        for (idx, enemy) in state.spectatorEnemies.prefix(5).enumerated() {
+            engine.setEnemyAlive(
+                slot: Int32(idx),
+                alive: enemy.alive,
+                teamIsRadiant: state.teamIsRadiant,
+                clockTime: state.clockTime
+            )
         }
     }
 
@@ -247,9 +287,15 @@ final class LiveCoordinator: @unchecked Sendable {
         }
 
         let unreliableGold = currentMatch.goldUnreliable
+        let localHeroZH = HeroLocalization.displayNameZH(currentMatch.localHeroName)
+        let rosterHint: String? = currentMatch.isSpectatorMode
+            ? (currentMatch.spectatorEnemies.isEmpty ? "录像模式：暂未收到敌方阵容" : "录像阵容已自动同步")
+            : nil
         let latestTimingMsg = timingAlerts.last?.messageZH
         DispatchQueue.main.async {
             self.overlay.model.report = report
+            self.overlay.model.localHeroNameZH = localHeroZH
+            self.overlay.model.rosterHint = rosterHint
             self.overlay.model.unreliableGold = unreliableGold
             self.overlay.model.nextObjectiveText = nextObj
             self.overlay.model.roshanText = roshSummary

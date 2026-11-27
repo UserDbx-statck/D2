@@ -103,6 +103,7 @@ bool RiskEngine::evaluate(
         rep.ever_seen = h.ever_seen;
         rep.visible_now = h.visible_now;
         rep.is_dead = h.is_dead;
+        rep.has_template = h.icon.valid();
         rep.confidence = h.confidence;
         rep.last_seen_x = h.last_seen_x;
         rep.last_seen_y = h.last_seen_y;
@@ -116,6 +117,13 @@ bool RiskEngine::evaluate(
         if (h.is_dead) {
             rep.individual_risk = 0.0f;
             copy_cstr(rep.last_seen_zone, GANK_ZONE_CAP, "Dead / Respawning");
+            continue;
+        }
+
+        if (!h.icon.valid() && !h.ever_seen) {
+            // Untrackable (no template PNG and no manual/GSI observation): do not fabricate missing threat.
+            rep.individual_risk = 0.0f;
+            copy_cstr(rep.last_seen_zone, GANK_ZONE_CAP, "No Template");
             continue;
         }
 

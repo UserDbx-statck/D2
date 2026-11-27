@@ -117,9 +117,26 @@ final class GSIServer {
         // Detect Spectator / Replay mode (nested `team2` / `team3` dictionaries) vs Live Player mode (flat dicts)
         if let heroRoot = root["hero"] as? [String: Any],
            (heroRoot["team2"] != nil || heroRoot["team3"] != nil) {
+            state.isSpectatorMode = true
             if let (teamKey, playerKey, heroDict) = findSelectedSpectatorHero(heroRoot: heroRoot) {
                 state.teamIsRadiant = (teamKey == "team2")
                 applyHeroDict(heroDict, to: &state)
+
+                // Extract real enemy roster from the opposite team dictionary
+                let enemyTeamKey = (teamKey == "team2") ? "team3" : "team2"
+                if let enemyTeamDict = heroRoot[enemyTeamKey] as? [String: Any] {
+                    var parsedEnemies: [SpectatorEnemyInfo] = []
+                    for ek in enemyTeamDict.keys.sorted() {
+                        guard let eDict = enemyTeamDict[ek] as? [String: Any],
+                              let rawName = eDict["name"] as? String, !rawName.isEmpty else { continue }
+                        let heroID = HeroLocalization.canonicalID(rawName)
+                        let alive = (eDict["alive"] as? Bool) ?? true
+                        parsedEnemies.append(SpectatorEnemyInfo(heroID: heroID, alive: alive))
+                    }
+                    state.spectatorEnemies = Array(parsedEnemies.prefix(5))
+                } else {
+                    state.spectatorEnemies = []
+                }
 
                 if let playerRoot = root["player"] as? [String: Any],
                    let teamPlayers = playerRoot[teamKey] as? [String: Any],
@@ -135,6 +152,9 @@ final class GSIServer {
             }
             return state
         }
+
+        state.isSpectatorMode = false
+        state.spectatorEnemies = []
 
         if let player = root["player"] as? [String: Any] {
             applyPlayerDict(player, to: &state)

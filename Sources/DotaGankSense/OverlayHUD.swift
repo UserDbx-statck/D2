@@ -48,6 +48,8 @@ final class HUDStateModel: ObservableObject {
     @Published var statusLine: String = "等待 GSI 与小地图信号..."
     @Published var isAnalyzingAI: Bool = false
     @Published var showMiniRadar: Bool = true
+    @Published var localHeroNameZH: String = "未知英雄"
+    @Published var rosterHint: String? = nil
     @Published var unreliableGold: Int32 = 0
     @Published var nextObjectiveText: String = "等待出兵号角"
     @Published var roshanText: String? = nil
@@ -200,9 +202,16 @@ struct HUDView: View {
                     metricBlock(title: "消失敌方", value: "\(r.missingEnemyCount)/\(r.trackedEnemyCount)", color: r.missingEnemyCount >= 3 ? .red : .yellow)
                 }
 
-                Text("当前位置: \(r.localZone)  |  不可靠金钱: \(model.unreliableGold)")
+                Text("己方: \(model.localHeroNameZH) | \(r.localZone) | 不可靠钱: \(model.unreliableGold)")
                     .font(.system(size: 11))
-                    .foregroundColor(model.unreliableGold >= 1000 ? .yellow : .white.opacity(0.8))
+                    .foregroundColor(model.unreliableGold >= 1000 ? .yellow : .white.opacity(0.85))
+                    .lineLimit(1)
+
+                if let hint = model.rosterHint {
+                    Text(hint)
+                        .font(.system(size: 10))
+                        .foregroundColor(.green.opacity(0.85))
+                }
 
                 HStack(spacing: 6) {
                     Text("下个节点: \(model.nextObjectiveText)")
@@ -254,22 +263,23 @@ struct HUDView: View {
                 Divider().background(Color.white.opacity(0.2))
 
                 ForEach(r.enemies) { e in
+                    let untrackable = (!e.hasTemplate && !e.everSeen && !e.isDead)
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(e.isDead ? Color.gray : (e.visibleNow ? Color.green : (e.missingSeconds >= 8 ? Color.red : Color.yellow)))
+                            .fill(e.isDead ? Color.gray : (untrackable ? Color.gray.opacity(0.6) : (e.visibleNow ? Color.green : (e.missingSeconds >= 8 ? Color.red : Color.yellow))))
                             .frame(width: 7, height: 7)
-                        Text(e.heroName)
+                        Text(HeroLocalization.displayNameZH(e.heroName))
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(e.isDead ? .white.opacity(0.45) : .white)
+                            .foregroundColor((e.isDead || untrackable) ? .white.opacity(0.55) : .white)
                             .lineLimit(1)
-                            .frame(width: 96, alignment: .leading)
-                        Text(e.isDead ? "阵亡" : (e.visibleNow ? "可见" : (e.everSeen ? "消失 \(Int(e.missingSeconds))s" : "未露头")))
+                            .frame(width: 84, alignment: .leading)
+                        Text(e.isDead ? "阵亡" : (untrackable ? "缺模板" : (e.visibleNow ? "可见" : (e.everSeen ? "消失 \(Int(e.missingSeconds))s" : "未露头"))))
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(e.isDead ? .gray : (e.visibleNow ? .green : .orange))
+                            .foregroundColor(e.isDead ? .gray : (untrackable ? .yellow.opacity(0.75) : (e.visibleNow ? .green : .orange)))
                             .frame(width: 66, alignment: .leading)
-                        Text(e.lastSeenZone)
+                        Text(untrackable ? "需头像PNG" : e.lastSeenZone)
                             .font(.system(size: 10))
-                            .foregroundColor(e.isDead ? .gray : .white.opacity(0.75))
+                            .foregroundColor((e.isDead || untrackable) ? .gray : .white.opacity(0.75))
                             .lineLimit(1)
                     }
                 }
