@@ -44,6 +44,10 @@ struct AppConfig: Codable {
     var voiceAlertsEnabled: Bool = true
     var overlayEnabled: Bool = true
 
+    /// Telemetry JSONL recording for replay backtesting & precision/recall tuning.
+    var recordTelemetry: Bool = true
+    var telemetryLogDir: String = "Logs"
+
     /// Enemy lineup to track (fill per match or via config file).
     var enemies: [EnemyHeroConfig] = [
         EnemyHeroConfig(name: "Spirit Breaker", threatWeight: 1.5, templateFile: "spirit_breaker.png"),

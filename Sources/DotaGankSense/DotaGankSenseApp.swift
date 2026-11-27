@@ -7,6 +7,7 @@ final class LiveCoordinator: @unchecked Sendable {
     private var gsiServer: GSIServer?
     private var capture: MinimapCapture?
     private var codexAdvisor: CodexAdvisor?
+    private var recorder: TelemetryRecorder?
     private let overlay = OverlayWindowController()
     private let voice = VoiceNotifier()
 
@@ -19,6 +20,15 @@ final class LiveCoordinator: @unchecked Sendable {
         self.currentMatch.teamIsRadiant = config.teamIsRadiant
         configureTemplates()
         configureCodex()
+        if config.recordTelemetry {
+            do {
+                let rec = try TelemetryRecorder(directory: config.telemetryLogDir)
+                self.recorder = rec
+                print("[Recorder] Recording telemetry JSONL to: \(rec.fileURL.path)")
+            } catch {
+                print("[Recorder] Failed to open log file: \(error.localizedDescription)")
+            }
+        }
     }
 
     private func configureTemplates() {
@@ -136,6 +146,8 @@ final class LiveCoordinator: @unchecked Sendable {
             return
         }
 
+        recorder?.record(match: currentMatch, report: report)
+
         DispatchQueue.main.async {
             self.overlay.model.report = report
         }
@@ -167,6 +179,7 @@ final class LiveCoordinator: @unchecked Sendable {
                 do {
                     let advice = try await advisor.analyze(match: matchCopy, report: report, minimapImagePath: tempImagePath)
                     print("[Codex] \(advice.verdict) (\(advice.gankProbability)%): \(advice.calloutZH)")
+                    self.recorder?.record(match: matchCopy, report: report, codexAdvice: advice, force: true)
                     DispatchQueue.main.async {
                         self.overlay.model.advice = advice
                     }
@@ -190,6 +203,7 @@ func printUsage() {
     Usage:
       DotaGankSense --run [--config path/to/config.json]
       DotaGankSense --simulate [--test-codex] [--config path/to/config.json]
+      DotaGankSense --eval path/to/session.jsonl [--labels ganks.json] [--threshold 52] [--window 25]
       DotaGankSense --write-config path/to/config.json
       DotaGankSense --write-gsi-cfg path/to/gamestate_integration_ganksense.cfg [--port 3001]
       DotaGankSense --help
@@ -242,6 +256,38 @@ struct DotaGankSenseCLI {
                 print("Wrote Dota 2 GSI config to \(outPath) (port \(port))")
             } catch {
                 fputs("Failed to write GSI config: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+            return
+        }
+
+        if let idx = args.firstIndex(of: "--eval"), idx + 1 < args.count {
+            let logPath = args[idx + 1]
+            var threshold: Float = 52.0
+            var windowSec: Double = 25.0
+            var manualLabels: [Double] = []
+
+            if let tIdx = args.firstIndex(of: "--threshold"), tIdx + 1 < args.count, let v = Float(args[tIdx + 1]) {
+                threshold = v
+            }
+            if let wIdx = args.firstIndex(of: "--window"), wIdx + 1 < args.count, let v = Double(args[wIdx + 1]) {
+                windowSec = v
+            }
+            if let lIdx = args.firstIndex(of: "--labels"), lIdx + 1 < args.count {
+                do {
+                    manualLabels = try ReplayEvaluator.loadManualLabels(fromPath: args[lIdx + 1])
+                } catch {
+                    fputs("Failed to load labels JSON: \(error.localizedDescription)\n", stderr)
+                    exit(1)
+                }
+            }
+
+            do {
+                let records = try ReplayEvaluator.loadRecords(fromPath: logPath)
+                let events = ReplayEvaluator.extractGroundTruthEvents(records: records, manualTimestamps: manualLabels)
+                ReplayEvaluator.printReport(records: records, events: events, threshold: threshold, lookaheadSeconds: windowSec)
+            } catch {
+                fputs("Failed to evaluate telemetry log \(logPath): \(error.localizedDescription)\n", stderr)
                 exit(1)
             }
             return

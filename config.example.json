@@ -44,6 +44,8 @@
     "y": 0.74
   },
   "overlayEnabled": true,
+  "recordTelemetry": true,
   "teamIsRadiant": true,
+  "telemetryLogDir": "Logs",
   "voiceAlertsEnabled": true
 }

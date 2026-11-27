@@ -5,6 +5,7 @@
 *.xcworkspace
 DerivedData/
 config.json
+Logs/
 Assets/heroes/*.png
 !Assets/heroes/.gitkeep
 *.log

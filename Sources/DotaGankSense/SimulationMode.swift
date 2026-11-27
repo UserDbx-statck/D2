@@ -137,8 +137,66 @@ enum SimulationMode {
             }
         }
 
+        guard runEvaluatorSelfCheck() else {
+            print("[Simulate] FAIL: ReplayEvaluator self-check failed.")
+            return 1
+        }
+
         print("[Simulate] PASS.")
         return 0
+    }
+
+    private static func runEvaluatorSelfCheck() -> Bool {
+        // Synthetic timeline:
+        // - t=100..112: high risk alert (72.0), followed by death at t=118 -> 1 TP (lead 18s)
+        // - t=200..205: high risk alert (62.0), nothing happens -> 1 FP
+        // - t=300..315: low risk (25.0), death at t=318 -> 1 FN
+        func makeRec(t: Double, alive: Bool, hp: Float, risk: Float) -> TelemetryRecord {
+            return TelemetryRecord(
+                wallTimestamp: t,
+                clockTime: t,
+                paused: false,
+                daytime: true,
+                localHeroName: "juggernaut",
+                localHeroAlive: alive,
+                localHPPercent: hp,
+                localZone: "Bot Lane",
+                laneExposure: 0.75,
+                gankRiskScore: risk,
+                farmRiskScore: risk,
+                riskLevel: risk >= 52 ? 2 : 0,
+                missingEnemyCount: risk >= 52 ? 3 : 1,
+                trackedEnemyCount: 5,
+                shouldTriggerAI: risk >= 52,
+                enemies: [],
+                codexVerdict: nil,
+                codexProbability: nil,
+                codexCalloutZH: nil
+            )
+        }
+
+        let records: [TelemetryRecord] = [
+            makeRec(t: 95, alive: true, hp: 0.9, risk: 20),
+            makeRec(t: 100, alive: true, hp: 0.85, risk: 72),
+            makeRec(t: 110, alive: true, hp: 0.80, risk: 78),
+            makeRec(t: 118, alive: false, hp: 0.0, risk: 0),
+            makeRec(t: 160, alive: true, hp: 1.0, risk: 10),
+            makeRec(t: 200, alive: true, hp: 0.9, risk: 62),
+            makeRec(t: 205, alive: true, hp: 0.9, risk: 58),
+            makeRec(t: 240, alive: true, hp: 0.9, risk: 15),
+            makeRec(t: 300, alive: true, hp: 0.8, risk: 25),
+            makeRec(t: 315, alive: true, hp: 0.7, risk: 30),
+            makeRec(t: 318, alive: false, hp: 0.0, risk: 0)
+        ]
+
+        let events = ReplayEvaluator.extractGroundTruthEvents(records: records)
+        let summary = ReplayEvaluator.evaluate(records: records, events: events, threshold: 52.0, lookaheadSeconds: 25.0)
+        ReplayEvaluator.printReport(records: records, events: events, threshold: 52.0, lookaheadSeconds: 25.0)
+        return summary.totalEvents == 2 &&
+               summary.truePositives == 1 &&
+               summary.falseNegatives == 1 &&
+               summary.falsePositives == 1 &&
+               abs(summary.avgLeadTimeSec - 18.0) < 0.01
     }
 
     private static func makeBackgroundMap(size: Int) -> [UInt8] {

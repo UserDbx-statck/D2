@@ -213,6 +213,16 @@ cp config.example.json config.json
    .build/release/DotaGankSense --run --config config.json
    ```
 
+### 第五步：用录像做回测评估与误报/漏报校准（`--eval`）
+只要 `config.json` 中 `recordTelemetry` 为 `true`（默认开启），每次运行 `--run`（实战或播放 Dota 2 录像第一视角）都会自动在 `Logs/session_<时间>.jsonl` 记录每秒的状态、风险分和 Codex 研判。
+
+播完一局录像后，直接跑回测命令：
+```bash
+.build/release/DotaGankSense --eval Logs/session_20261127_150000.jsonl --threshold 52 --window 25
+```
+- **自动提取真值事件**：自动从日志中识别「英雄阵亡」和「非泉水区域 6 秒内血量骤降 >= 45%（被抓残血逃生）」作为真实危险事件；也可以额外传 `--labels ganks.json`（内容如 `[618, 945, 1320]`）指定你人工复盘标记的精确 Gank 秒数。
+- **输出指标**：命中（TP）、漏报（FN 及具体时间戳）、误报（FP 及具体时间戳）、Precision / Recall / F1、平均提前预警秒数，以及 `40/50/60/70/80` 五档**多阈值扫描表**，方便你直接挑出最适合自己打法的预警阈值并微调 `risk_engine.cpp` 权重。
+
 ---
 
 ## 6. 日常调试与常见问题排查
