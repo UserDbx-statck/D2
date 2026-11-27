@@ -229,6 +229,21 @@ cp config.example.json config.json
 - **自动提取真值事件**：自动从日志中识别「英雄阵亡」和「非泉水区域 6 秒内血量骤降 >= 45%（被抓残血逃生）」作为真实危险事件；也可以额外传 `--labels ganks.json`（内容如 `[618, 945, 1320]`）指定你人工复盘标记的精确 Gank 秒数。
 - **输出指标**：命中（TP）、漏报（FN 及具体时间戳）、误报（FP 及具体时间戳）、Precision / Recall / F1、平均提前预警秒数，以及 `40/50/60/70/80` 五档**多阈值扫描表**，方便你直接挑出最适合自己打法的预警阈值并微调 `risk_engine.cpp` 权重。
 
+### 第六步：用 `Tools/dem-extractor/` 批量下载并解析高分局 `.dem` 录像（离线调参/训练）
+无需安装 Dota 2，直接通过 OpenDota 拉取近期高分局 `.dem`（自动识别 `zstd` / `bzip2` / `gzip` 压缩头）并提取 1 Hz `TelemetryRecord` JSONL 与带 20 秒前瞻标签的 `dataset.csv`：
+```bash
+# 1. 下载高分局录像到 Replays/
+python3 Tools/dem-extractor/fetch_replays.py --count 5 --min-rank 75 --out Replays
+
+# 2. 编译并批量解析 .dem -> Datasets/
+cd Tools/dem-extractor && go build -o dem-extractor .
+./dem-extractor --dir ../../Replays --out ../../Datasets
+
+# 3. 直接用 --eval 回测任意英雄视角
+cd ../..
+.build/release/DotaGankSense --eval Datasets/match_<id>_<hero>.jsonl --threshold 70 --window 25
+```
+
 ---
 
 ## 6. 日常调试与常见问题排查

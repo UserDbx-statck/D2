@@ -6,6 +6,11 @@
 DerivedData/
 config.json
 Logs/
+Replays/
+Datasets/
+*.dem
+*.dem.bz2
+Tools/dem-extractor/dem-extractor
 Assets/heroes/*.png
 !Assets/heroes/.gitkeep
 *.log
