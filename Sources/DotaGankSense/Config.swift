@@ -43,6 +43,10 @@ struct AppConfig: Codable {
 
     var voiceAlertsEnabled: Bool = true
     var overlayEnabled: Bool = true
+    /// Direct transparent click-through overlay aligned to `minimapROI` (shows missing hero ghosts, timers, arrows, reach rings).
+    var minimapOverlayEnabled: Bool = true
+    /// Compact 160x160 tactical mini-radar embedded inside the corner HUD panel.
+    var hudMiniRadarEnabled: Bool = true
 
     /// Telemetry JSONL recording for replay backtesting & precision/recall tuning.
     var recordTelemetry: Bool = true

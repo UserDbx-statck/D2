@@ -2,11 +2,152 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
+enum OverlayGeometry {
+    /// Converts a top-left normalized ROI [0, 1] into macOS Cocoa screen coordinates (bottom-left origin).
+    static func cocoaRect(for roi: NormalizedRect, in screenFrame: CGRect) -> CGRect {
+        let rx = max(0.0, min(roi.x, 0.98))
+        let ry = max(0.0, min(roi.y, 0.98))
+        let rw = max(0.02, min(roi.width, 1.0 - rx))
+        let rh = max(0.02, min(roi.height, 1.0 - ry))
+
+        let width = rw * screenFrame.width
+        let height = rh * screenFrame.height
+        let x = screenFrame.origin.x + rx * screenFrame.width
+        let y = screenFrame.origin.y + screenFrame.height - (ry * screenFrame.height) - height
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    static func shortHeroTag(_ name: String) -> String {
+        let parts = name.split(separator: " ")
+        if parts.count >= 2 {
+            return parts.prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+        }
+        return String(name.prefix(4)).uppercased()
+    }
+}
+
 final class HUDStateModel: ObservableObject {
     @Published var report: RiskReport?
     @Published var advice: CodexAdvice?
     @Published var statusLine: String = "等待 GSI 与小地图信号..."
     @Published var isAnalyzingAI: Bool = false
+    @Published var showMiniRadar: Bool = true
+}
+
+/// Shared minimap canvas used both for the direct transparent overlay over the in-game minimap
+/// and for the compact tactical mini-radar inside the corner HUD.
+struct MinimapTacticalCanvas: View {
+    let report: RiskReport?
+    let drawBackgroundGrid: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+
+            ZStack(alignment: .topLeading) {
+                if drawBackgroundGrid {
+                    // Dark tactical grid + mid/river reference diagonals
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.black.opacity(0.65))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                        )
+                    Path { path in
+                        // Mid lane diagonal (bottom-left to top-right)
+                        path.move(to: CGPoint(x: 0, y: h))
+                        path.addLine(to: CGPoint(x: w, y: 0))
+                        // River diagonal (top-left to bottom-right)
+                        path.move(to: CGPoint(x: 0, y: 0))
+                        path.addLine(to: CGPoint(x: w, y: h))
+                    }
+                    .stroke(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                } else {
+                    // Subtle corner alignment ticks so the user can verify minimapROI calibration
+                    RoundedRectangle(cornerRadius: 2)
+                        .stroke(Color.cyan.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [6, 6]))
+                }
+
+                if let r = report {
+                    // Local hero dot (only needed on embedded mini-radar; game minimap already shows self)
+                    if drawBackgroundGrid {
+                        let lx = CGFloat(r.localPosX) * w
+                        let ly = CGFloat(r.localPosY) * h
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                            .position(x: lx, y: ly)
+                    }
+
+                    ForEach(r.enemies) { e in
+                        if e.everSeen {
+                            let ex = CGFloat(e.lastSeenX) * w
+                            let ey = CGFloat(e.lastSeenY) * h
+
+                            if e.visibleNow {
+                                if drawBackgroundGrid {
+                                    Circle()
+                                        .fill(Color.red)
+                                        .frame(width: 7, height: 7)
+                                        .position(x: ex, y: ey)
+                                }
+                            } else {
+                                // Missing hero: expanding reachable-radius ring + velocity arrow + ghost badge
+                                let reachNorm = min(0.38, max(0.04, CGFloat(e.missingSeconds) / 40.0))
+                                let ringDiameter = reachNorm * min(w, h) * 2.0
+                                let markerColor: Color = e.individualRisk >= 24 ? .red : (e.missingSeconds >= 8 ? .orange : .yellow)
+
+                                Circle()
+                                    .stroke(markerColor.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                                    .frame(width: ringDiameter, height: ringDiameter)
+                                    .position(x: ex, y: ey)
+
+                                // Direction vector arrow before entering fog
+                                let speed = hypot(e.velocityX, e.velocityY)
+                                if speed > 0.005 {
+                                    let scale = min(CGFloat(22.0), max(CGFloat(10.0), CGFloat(speed) * 260.0))
+                                    let dx = CGFloat(e.velocityX / speed) * scale
+                                    let dy = CGFloat(e.velocityY / speed) * scale
+                                    Path { p in
+                                        p.move(to: CGPoint(x: ex, y: ey))
+                                        p.addLine(to: CGPoint(x: ex + dx, y: ey + dy))
+                                    }
+                                    .stroke(markerColor.opacity(0.85), lineWidth: 1.8)
+                                }
+
+                                // Ghost dot + short hero tag + missing seconds
+                                VStack(spacing: 1) {
+                                    Circle()
+                                        .fill(markerColor.opacity(0.85))
+                                        .frame(width: 8, height: 8)
+                                        .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
+                                    Text("\(OverlayGeometry.shortHeroTag(e.heroName)) \(Int(e.missingSeconds))s")
+                                        .font(.system(size: drawBackgroundGrid ? 8 : 9, weight: .bold, design: .monospaced))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 3)
+                                        .padding(.vertical, 1)
+                                        .background(Color.black.opacity(0.75))
+                                        .cornerRadius(3)
+                                }
+                                .position(x: min(max(ex, 18), w - 18), y: min(max(ey, 14), h - 14))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct MinimapGhostOverlayView: View {
+    @ObservedObject var model: HUDStateModel
+
+    var body: some View {
+        MinimapTacticalCanvas(report: model.report, drawBackgroundGrid: false)
+            .background(Color.clear)
+    }
 }
 
 struct HUDView: View {
@@ -40,6 +181,15 @@ struct HUDView: View {
                 Text("当前位置: \(r.localZone)")
                     .font(.system(size: 11))
                     .foregroundColor(.white.opacity(0.8))
+
+                if model.showMiniRadar {
+                    HStack {
+                        Spacer()
+                        MinimapTacticalCanvas(report: r, drawBackgroundGrid: true)
+                            .frame(width: 156, height: 156)
+                        Spacer()
+                    }
+                }
 
                 Divider().background(Color.white.opacity(0.2))
 
@@ -113,45 +263,71 @@ struct HUDView: View {
 }
 
 final class OverlayWindowController {
-    private var panel: NSPanel?
+    private var hudPanel: NSPanel?
+    private var minimapPanel: NSPanel?
     let model = HUDStateModel()
 
-    func show() {
+    func show(
+        showHUD: Bool,
+        showMiniRadarInHUD: Bool,
+        showMinimapGhostOverlay: Bool,
+        minimapROI: NormalizedRect
+    ) {
         DispatchQueue.main.async {
-            if self.panel != nil { return }
-            let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            let width: CGFloat = 350
-            let height: CGFloat = 290
-            let rect = NSRect(
-                x: screenFrame.maxX - width - 20,
-                y: screenFrame.maxY - height - 20,
-                width: width,
-                height: height
-            )
+            self.model.showMiniRadar = showMiniRadarInHUD
 
-            let panel = NSPanel(
-                contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            panel.level = .floating
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.hasShadow = false
-            panel.ignoresMouseEvents = true
-            panel.contentView = NSHostingView(rootView: HUDView(model: self.model))
-            panel.orderFrontRegardless()
-            self.panel = panel
+            let screen = NSScreen.main
+            let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let fullFrame = screen?.frame ?? visibleFrame
+
+            if showHUD && self.hudPanel == nil {
+                let width: CGFloat = 350
+                let height: CGFloat = showMiniRadarInHUD ? 470 : 300
+                let rect = NSRect(
+                    x: visibleFrame.maxX - width - 20,
+                    y: visibleFrame.maxY - height - 20,
+                    width: width,
+                    height: height
+                )
+                let panel = Self.makeTransparentPanel(rect: rect)
+                panel.contentView = NSHostingView(rootView: HUDView(model: self.model))
+                panel.orderFrontRegardless()
+                self.hudPanel = panel
+            }
+
+            if showMinimapGhostOverlay && self.minimapPanel == nil {
+                let rect = OverlayGeometry.cocoaRect(for: minimapROI, in: fullFrame)
+                let panel = Self.makeTransparentPanel(rect: rect)
+                panel.contentView = NSHostingView(rootView: MinimapGhostOverlayView(model: self.model))
+                panel.orderFrontRegardless()
+                self.minimapPanel = panel
+            }
         }
     }
 
     func close() {
         DispatchQueue.main.async {
-            self.panel?.close()
-            self.panel = nil
+            self.hudPanel?.close()
+            self.hudPanel = nil
+            self.minimapPanel?.close()
+            self.minimapPanel = nil
         }
+    }
+
+    private static func makeTransparentPanel(rect: NSRect) -> NSPanel {
+        let panel = NSPanel(
+            contentRect: rect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        return panel
     }
 }
 

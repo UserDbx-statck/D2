@@ -211,6 +211,17 @@ enum SimulationMode {
             makeRec(t: 110, alive: true, hp: 0.40, risk: 10)
         ])
 
+        // Overlay geometry check: bottom-left ROI (y=0.74, h=0.26) on 1000x1000 screen maps to Cocoa y=0
+        let cocoaRect = OverlayGeometry.cocoaRect(
+            for: NormalizedRect(x: 0.0, y: 0.74, width: 0.15, height: 0.26),
+            in: CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        )
+        let geometryOK = abs(cocoaRect.origin.x - 0.0) < 0.01 &&
+                         abs(cocoaRect.origin.y - 0.0) < 0.01 &&
+                         abs(cocoaRect.width - 150.0) < 0.01 &&
+                         abs(cocoaRect.height - 260.0) < 0.01 &&
+                         OverlayGeometry.shortHeroTag("Spirit Breaker") == "SB"
+
         return summary.totalEvents == 2 &&
                summary.truePositives == 1 &&
                summary.falseNegatives == 1 &&
@@ -220,7 +231,8 @@ enum SimulationMode {
                singleEvents.isEmpty &&
                drop5s.count == 1 &&
                drop6s.count == 1 &&
-               drop10s.isEmpty
+               drop10s.isEmpty &&
+               geometryOK
     }
 
     private static func makeBackgroundMap(size: Int) -> [UInt8] {

@@ -86,8 +86,13 @@ final class LiveCoordinator: @unchecked Sendable {
     }
 
     func start() {
-        if config.overlayEnabled {
-            overlay.show()
+        if config.overlayEnabled || config.minimapOverlayEnabled {
+            overlay.show(
+                showHUD: config.overlayEnabled,
+                showMiniRadarInHUD: config.hudMiniRadarEnabled,
+                showMinimapGhostOverlay: config.minimapOverlayEnabled,
+                minimapROI: config.minimapROI
+            )
         }
 
         let server = GSIServer(port: config.gsiPort, defaultRadiant: config.teamIsRadiant) { [weak self] state in

@@ -43,6 +43,8 @@
     "x": 0.0,
     "y": 0.74
   },
+  "hudMiniRadarEnabled": true,
+  "minimapOverlayEnabled": true,
   "overlayEnabled": true,
   "recordTelemetry": true,
   "teamIsRadiant": true,
