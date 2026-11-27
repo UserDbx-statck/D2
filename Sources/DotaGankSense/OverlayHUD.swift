@@ -48,6 +48,12 @@ final class HUDStateModel: ObservableObject {
     @Published var statusLine: String = "等待 GSI 与小地图信号..."
     @Published var isAnalyzingAI: Bool = false
     @Published var showMiniRadar: Bool = true
+    @Published var unreliableGold: Int32 = 0
+    @Published var nextObjectiveText: String = "等待出兵号角"
+    @Published var roshanText: String? = nil
+    @Published var latestTimingAlert: String? = nil
+    var onMarkRoshanKilled: (() -> Void)? = nil
+    var onClearRoshan: (() -> Void)? = nil
 }
 
 /// Shared minimap canvas used both for the direct transparent overlay over the in-game minimap
@@ -98,7 +104,7 @@ struct MinimapTacticalCanvas: View {
                     }
 
                     ForEach(r.enemies) { e in
-                        if e.everSeen {
+                        if e.everSeen && !e.isDead {
                             let ex = CGFloat(e.lastSeenX) * w
                             let ey = CGFloat(e.lastSeenY) * h
 
@@ -194,9 +200,47 @@ struct HUDView: View {
                     metricBlock(title: "消失敌方", value: "\(r.missingEnemyCount)/\(r.trackedEnemyCount)", color: r.missingEnemyCount >= 3 ? .red : .yellow)
                 }
 
-                Text("当前位置: \(r.localZone)")
+                Text("当前位置: \(r.localZone)  |  不可靠金钱: \(model.unreliableGold)")
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.8))
+                    .foregroundColor(model.unreliableGold >= 1000 ? .yellow : .white.opacity(0.8))
+
+                HStack(spacing: 6) {
+                    Text("下个节点: \(model.nextObjectiveText)")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(.cyan)
+                        .lineLimit(1)
+                    Spacer()
+                    if let markRoshan = model.onMarkRoshanKilled {
+                        Button("记肉山") {
+                            markRoshan()
+                        }
+                        .font(.system(size: 10, weight: .semibold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+
+                if let roshText = model.roshanText {
+                    HStack {
+                        Text("Roshan: \(roshText)")
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.orange)
+                        Spacer()
+                        if let clearRosh = model.onClearRoshan {
+                            Button("清除") { clearRosh() }
+                                .font(.system(size: 9))
+                                .buttonStyle(.plain)
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                    }
+                }
+
+                if let timingMsg = model.latestTimingAlert {
+                    Text("节奏提醒: \(timingMsg)")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.mint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if model.showMiniRadar {
                     HStack {
@@ -212,20 +256,20 @@ struct HUDView: View {
                 ForEach(r.enemies) { e in
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(e.visibleNow ? Color.green : (e.missingSeconds >= 8 ? Color.red : Color.yellow))
+                            .fill(e.isDead ? Color.gray : (e.visibleNow ? Color.green : (e.missingSeconds >= 8 ? Color.red : Color.yellow)))
                             .frame(width: 7, height: 7)
                         Text(e.heroName)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.white)
+                            .foregroundColor(e.isDead ? .white.opacity(0.45) : .white)
                             .lineLimit(1)
                             .frame(width: 96, alignment: .leading)
-                        Text(e.visibleNow ? "可见" : (e.everSeen ? "消失 \(Int(e.missingSeconds))s" : "未露头"))
+                        Text(e.isDead ? "阵亡" : (e.visibleNow ? "可见" : (e.everSeen ? "消失 \(Int(e.missingSeconds))s" : "未露头")))
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(e.visibleNow ? .green : .orange)
+                            .foregroundColor(e.isDead ? .gray : (e.visibleNow ? .green : .orange))
                             .frame(width: 66, alignment: .leading)
                         Text(e.lastSeenZone)
                             .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.75))
+                            .foregroundColor(e.isDead ? .gray : .white.opacity(0.75))
                             .lineLimit(1)
                     }
                 }

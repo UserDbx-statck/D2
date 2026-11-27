@@ -6,6 +6,9 @@ final class LiveCoordinator: @unchecked Sendable {
     private let engine = GankEngineWrapper()
     private var gsiServer: GSIServer?
     private var capture: MinimapCapture?
+    private var topBarCapture: MinimapCapture?
+    private let topBarDetector: TopBarDetector
+    private let timingAdvisor: TimingAdvisor
     private var codexAdvisor: CodexAdvisor?
     private var recorder: TelemetryRecorder?
     private let overlay = OverlayWindowController()
@@ -17,9 +20,30 @@ final class LiveCoordinator: @unchecked Sendable {
 
     init(config: AppConfig) {
         self.config = config
+        self.topBarDetector = TopBarDetector(saturationThreshold: config.deadPortraitSaturationThreshold)
+        self.timingAdvisor = TimingAdvisor(unreliableGoldThreshold: config.unreliableGoldWarnThreshold)
         self.currentMatch.teamIsRadiant = config.teamIsRadiant
         configureTemplates()
         configureCodex()
+        overlay.model.onMarkRoshanKilled = { [weak self] in
+            self?.stateQueue.async {
+                guard let self = self else { return }
+                self.timingAdvisor.markRoshanKilled(at: self.currentMatch.clockTime)
+                let text = self.timingAdvisor.roshanStatus?.summaryText(currentClock: self.currentMatch.clockTime)
+                print("[Roshan] Marked killed at \(Int(self.currentMatch.clockTime))s")
+                DispatchQueue.main.async {
+                    self.overlay.model.roshanText = text
+                }
+            }
+        }
+        overlay.model.onClearRoshan = { [weak self] in
+            self?.stateQueue.async {
+                self?.timingAdvisor.clearRoshan()
+                DispatchQueue.main.async {
+                    self?.overlay.model.roshanText = nil
+                }
+            }
+        }
         if config.recordTelemetry {
             do {
                 let rec = try TelemetryRecorder(directory: config.telemetryLogDir)
@@ -134,6 +158,52 @@ final class LiveCoordinator: @unchecked Sendable {
                 }
             }
         }
+
+        if config.topBarDeadDetectionEnabled {
+            let topROI = config.enemyTopBarROI ?? (config.teamIsRadiant ? .uncalibratedDefaultDireTopBar : .uncalibratedDefaultRadiantTopBar)
+            let tbCapture = MinimapCapture(
+                roi: topROI,
+                fps: 1.5,
+                captureTargetWindow: config.captureTargetWindow,
+                targetWindowName: config.targetWindowName,
+                onTargetBounds: nil,
+                onFrame: { [weak self] strip in
+                    self?.handleTopBarFrame(strip)
+                }
+            )
+            self.topBarCapture = tbCapture
+            Task {
+                do {
+                    try await tbCapture.start()
+                    print("[TopBar] Enemy dead/respawn detector started at 1.5 FPS.")
+                } catch {
+                    print("[TopBar] Top-bar capture unavailable: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    private func handleTopBarFrame(_ strip: RGBAImage) {
+        stateQueue.async {
+            let changes = self.topBarDetector.analyzeStrip(strip)
+            for ch in changes {
+                self.engine.setEnemyAlive(
+                    slot: Int32(ch.slot),
+                    alive: !ch.isDead,
+                    teamIsRadiant: self.currentMatch.teamIsRadiant,
+                    clockTime: self.currentMatch.clockTime
+                )
+                let heroName = ch.slot < self.config.enemies.count ? self.config.enemies[ch.slot].name : "Enemy#\(ch.slot + 1)"
+                if ch.isDead {
+                    print("[TopBar] \(heroName) detected DEAD (sat=\(String(format: "%.2f", ch.meanSaturation)))")
+                } else {
+                    print("[TopBar] \(heroName) detected RESPAWNED (sat=\(String(format: "%.2f", ch.meanSaturation)))")
+                    if self.config.voiceAlertsEnabled && self.currentMatch.clockTime > 120 {
+                        self.voice.speak("\(heroName)已复活，注意TP支援")
+                    }
+                }
+            }
+        }
     }
 
     private func handleGSIUpdate(_ state: MatchState) {
@@ -166,8 +236,26 @@ final class LiveCoordinator: @unchecked Sendable {
 
         recorder?.record(match: currentMatch, report: report)
 
+        let nextObj = timingAdvisor.nextObjectiveSummary(clockTime: currentMatch.clockTime)
+        let roshSummary = timingAdvisor.roshanStatus?.summaryText(currentClock: currentMatch.clockTime)
+        let timingAlerts = config.rhythmRemindersEnabled ? timingAdvisor.evaluate(match: currentMatch, report: report) : []
+        for alert in timingAlerts {
+            print("[Timing] \(alert.messageZH)")
+            if config.voiceAlertsEnabled {
+                voice.speak(alert.messageZH)
+            }
+        }
+
+        let unreliableGold = currentMatch.goldUnreliable
+        let latestTimingMsg = timingAlerts.last?.messageZH
         DispatchQueue.main.async {
             self.overlay.model.report = report
+            self.overlay.model.unreliableGold = unreliableGold
+            self.overlay.model.nextObjectiveText = nextObj
+            self.overlay.model.roshanText = roshSummary
+            if let msg = latestTimingMsg {
+                self.overlay.model.latestTimingAlert = msg
+            }
         }
 
         if report.shouldTriggerAI, !aiInFlight, let advisor = codexAdvisor {

@@ -28,6 +28,9 @@ struct MatchState: Codable {
     var localHPPercent: Float = 1.0
     var localManaPercent: Float = 1.0
     var localLevel: Int32 = 1
+    var goldTotal: Int32 = 0
+    var goldReliable: Int32 = 0
+    var goldUnreliable: Int32 = 0
     var hasTPReady: Bool = true
     var hasBKBReady: Bool = false
     var hasEscapeReady: Bool = false
@@ -41,6 +44,7 @@ struct EnemyStatus: Codable, Identifiable {
     let heroName: String
     let everSeen: Bool
     let visibleNow: Bool
+    let isDead: Bool
     let confidence: Float
     let lastSeenX: Float
     let lastSeenY: Float
@@ -146,6 +150,18 @@ final class GankEngineWrapper {
         return gank_engine_observe_enemy(handle, slot, visible, normX, normY, confidence, clockTime, paused)
     }
 
+    @discardableResult
+    func setEnemyAlive(
+        slot: Int32,
+        alive: Bool,
+        teamIsRadiant: Bool,
+        clockTime: Double
+    ) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return gank_engine_set_enemy_alive(handle, slot, alive, teamIsRadiant, clockTime)
+    }
+
     func evaluate(state: MatchState, aiCooldownSeconds: Double) -> RiskReport? {
         lock.lock()
         defer { lock.unlock() }
@@ -196,6 +212,7 @@ final class GankEngineWrapper {
                         heroName: name,
                         everSeen: e.ever_seen,
                         visibleNow: e.visible_now,
+                        isDead: e.is_dead,
                         confidence: e.confidence,
                         lastSeenX: e.last_seen_x,
                         lastSeenY: e.last_seen_y,

@@ -103,6 +103,17 @@ bool gank_engine_observe_enemy(
     );
 }
 
+bool gank_engine_set_enemy_alive(
+    GankEngine* engine,
+    int32_t slot,
+    bool alive,
+    bool team_is_radiant,
+    double clock_time
+) {
+    if (!engine) return false;
+    return engine->tracker.set_enemy_alive(slot, alive, team_is_radiant, clock_time);
+}
+
 bool gank_engine_evaluate(
     GankEngine* engine,
     const GankMatchSnapshot* snapshot,

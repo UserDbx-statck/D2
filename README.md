@@ -250,6 +250,11 @@ cp config.example.json config.json
 | `codexTimeoutSeconds` | `18.0` | 单次 Codex 调用超时时间，超时自动终止子进程不阻塞主循环 |
 | `recordTelemetry` | `true` | 是否自动录制 1 Hz JSONL 日志用于 `--eval` 录像回测 |
 | `telemetryLogDir` | `"Logs"` | 评估日志输出目录 |
+| `topBarDeadDetectionEnabled` | `true` | 是否启用顶部敌方 5 人头像栏灰度阵亡/复活检测（阵亡敌方自动剔除出 Gank 风险分） |
+| `enemyTopBarROI` | `null` | 可选：顶栏敌方 5 头像区域；`null` 时按己方阵营自动选用默认 16:9 顶栏区域（未校准初值） |
+| `deadPortraitSaturationThreshold` | `0.11` | 顶栏头像判定阵亡的平均饱和度阈值（低于该值连续 2 帧判定阵亡） |
+| `rhythmRemindersEnabled` | `true` | 是否启用中路节奏提醒（每 2m 符点、5/15/25m 入夜、7m 智慧符、20m 魔方、肉山复活窗与不可靠金钱预警） |
+| `unreliableGoldWarnThreshold` | `1000` | 当不可靠金钱 ≥ 该值且 Gank 风险 ≥ 60 时触发防送钱语音提醒 |
 
 ### 第五步：用录像做回测评估与误报/漏报校准（`--eval`）
 只要 `config.json` 中 `recordTelemetry` 为 `true`（默认开启），每次运行 `--run`（实战或播放 Dota 2 录像第一视角）都会自动在 `Logs/session_<时间>.jsonl` 记录每秒的状态、风险分和 Codex 研判。

@@ -118,6 +118,9 @@ final class GSIServer {
             if let team = player["team_name"] as? String {
                 state.teamIsRadiant = (team.lowercased() == "radiant")
             }
+            if let g = numberAsDouble(player["gold"]) { state.goldTotal = Int32(max(0, g)) }
+            if let gr = numberAsDouble(player["gold_reliable"]) { state.goldReliable = Int32(max(0, gr)) }
+            if let gu = numberAsDouble(player["gold_unreliable"]) { state.goldUnreliable = Int32(max(0, gu)) }
         }
 
         if let hero = root["hero"] as? [String: Any] {

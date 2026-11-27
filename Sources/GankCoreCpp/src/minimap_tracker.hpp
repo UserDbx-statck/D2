@@ -37,6 +37,7 @@ struct TrackedHero {
 
     bool ever_seen = false;
     bool visible_now = false;
+    bool is_dead = false;
     float confidence = 0.0f;
     float last_seen_x = 0.5f;
     float last_seen_y = 0.5f;
@@ -81,6 +82,13 @@ public:
         float confidence,
         double clock_time,
         bool paused
+    );
+
+    bool set_enemy_alive(
+        int slot,
+        bool alive,
+        bool team_is_radiant,
+        double clock_time
     );
 
     const std::array<TrackedHero, GANK_MAX_ENEMIES>& enemies() const { return enemies_; }

@@ -234,6 +234,35 @@ enum SimulationMode {
                             abs(winRect.width - 192.0) < 0.01 &&
                             abs(winRect.height - 180.0) < 0.01
 
+        // TopBarDetector check: 5-portrait strip where slot 2 turns grayscale (dead) across 2 frames
+        let tb = TopBarDetector(saturationThreshold: 0.11)
+        let stripAlive = makeTopBarStrip(deadSlots: [])
+        let stripSlot2Dead = makeTopBarStrip(deadSlots: [2])
+        _ = tb.analyzeStrip(stripAlive)
+        let ch1 = tb.analyzeStrip(stripSlot2Dead) // 1st frame: debounced
+        let ch2 = tb.analyzeStrip(stripSlot2Dead) // 2nd frame: confirmed dead
+        let topBarOK = ch1.isEmpty && ch2.count == 1 && ch2[0].slot == 2 && ch2[0].isDead && tb.isSlotDead(2)
+
+        // TimingAdvisor check: 4:46 nightfall, 5:49 rune, unreliable gold guard, Roshan window
+        let advisor = TimingAdvisor(unreliableGoldThreshold: 1000)
+        var mNight = MatchState()
+        mNight.clockTime = 286.0 // 04:46 -> 14s before 5:00 nightfall
+        mNight.goldUnreliable = 1350
+        let dummyHighReport = RiskReport(
+            clockTime: 286.0, gankRiskScore: 72, farmRiskScore: 75, laneExposure: 0.7,
+            riskLevel: .high, missingEnemyCount: 3, trackedEnemyCount: 5, shouldTriggerAI: true,
+            localPosX: 0.5, localPosY: 0.5, localZone: "Mid River", enemies: []
+        )
+        let alertsNight = advisor.evaluate(match: mNight, report: dummyHighReport)
+        mNight.clockTime = 349.0 // 05:49 -> 11s before 6:00 power rune
+        let alertsRune = advisor.evaluate(match: mNight, report: dummyHighReport)
+        advisor.markRoshanKilled(at: 1000.0)
+        let roshText = advisor.roshanStatus?.summaryText(currentClock: 1120.0) ?? ""
+        let timingOK = alertsNight.contains(where: { $0.key == "night_5" }) &&
+                       alertsNight.contains(where: { $0.key.hasPrefix("gold_") }) &&
+                       alertsRune.contains(where: { $0.key == "rune_3" }) &&
+                       roshText.contains("肉山")
+
         return summary.totalEvents == 2 &&
                summary.truePositives == 1 &&
                summary.falseNegatives == 1 &&
@@ -245,7 +274,31 @@ enum SimulationMode {
                drop6s.count == 1 &&
                drop10s.isEmpty &&
                geometryOK &&
-               winGeometryOK
+               winGeometryOK &&
+               topBarOK &&
+               timingOK
+    }
+
+    private static func makeTopBarStrip(deadSlots: Set<Int>) -> RGBAImage {
+        let w = 100
+        let h = 20
+        var rgba = [UInt8](repeating: 255, count: w * h * 4)
+        for slot in 0..<5 {
+            let isDead = deadSlots.contains(slot)
+            let r: UInt8 = isDead ? 70 : 210
+            let g: UInt8 = isDead ? 72 : 90
+            let b: UInt8 = isDead ? 71 : 45
+            for y in 0..<h {
+                for x in (slot * 20)..<((slot + 1) * 20) {
+                    let idx = (y * w + x) * 4
+                    rgba[idx] = r
+                    rgba[idx + 1] = g
+                    rgba[idx + 2] = b
+                    rgba[idx + 3] = 255
+                }
+            }
+        }
+        return RGBAImage(width: w, height: h, rgba: rgba)
     }
 
     private static func makeBackgroundMap(size: Int) -> [UInt8] {

@@ -42,6 +42,7 @@ typedef struct {
     char hero_name[GANK_NAME_CAP];
     bool ever_seen;
     bool visible_now;
+    bool is_dead;
     float confidence;
     float last_seen_x;            // normalized [0, 1], origin top-left
     float last_seen_y;            // normalized [0, 1], origin top-left
@@ -118,6 +119,16 @@ bool gank_engine_observe_enemy(
     float confidence,
     double clock_time,
     bool paused
+);
+
+// Update an enemy hero's alive/dead state (e.g., from top-bar grayscale detection).
+// Dead enemies are excluded from gank risk; respawning resets last_seen to enemy base.
+bool gank_engine_set_enemy_alive(
+    GankEngine* engine,
+    int32_t slot,
+    bool alive,
+    bool team_is_radiant,
+    double clock_time
 );
 
 // Evaluate current gank and farm risk from GSI snapshot + tracked minimap state.

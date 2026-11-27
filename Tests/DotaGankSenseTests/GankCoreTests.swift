@@ -118,4 +118,58 @@ final class GankCoreTests: XCTestCase {
         XCTAssertFalse(gank_engine_register_enemy(engine, 99, "Bad", 1.0, nil, 0, 0))
         XCTAssertFalse(gank_engine_process_minimap_rgba(engine, nil, 100, 100, 400, 10.0, false, 0.7))
     }
+
+    func testDeadEnemyExcludedFromRiskAndRespawnResetsToFountain() {
+        guard let engine = gank_engine_create() else {
+            XCTFail("Engine allocation failed")
+            return
+        }
+        defer { gank_engine_destroy(engine) }
+
+        XCTAssertTrue("Spirit Breaker".withCString {
+            gank_engine_register_enemy(engine, 0, $0, 1.5, nil, 0, 0)
+        })
+        XCTAssertTrue(gank_engine_observe_enemy(engine, 0, true, 0.55, 0.55, 0.9, 600.0, false))
+        XCTAssertTrue(gank_engine_observe_enemy(engine, 0, false, 0, 0, 0, 616.0, false))
+
+        var snap = GankMatchSnapshot(
+            clock_time: 616.0,
+            paused: false,
+            daytime: false,
+            nightstalker_night: false,
+            team_is_radiant: true,
+            local_hero_alive: true,
+            local_hp_percent: 0.65,
+            local_mana_percent: 0.7,
+            local_level: 11,
+            has_tp_ready: true,
+            has_bkb_ready: false,
+            has_escape_ready: false,
+            has_local_pos: true,
+            local_pos_x: 0.85,
+            local_pos_y: 0.65
+        )
+        var aliveMissing = GankAssessment()
+        XCTAssertTrue(gank_engine_evaluate(engine, &snap, 12.0, &aliveMissing))
+        XCTAssertEqual(aliveMissing.missing_enemy_count, 1)
+        XCTAssertGreaterThan(aliveMissing.gank_risk_score, 10.0)
+
+        // Mark enemy DEAD -> excluded from missing count and risk score
+        XCTAssertTrue(gank_engine_set_enemy_alive(engine, 0, false, true, 617.0))
+        snap.clock_time = 617.0
+        var deadReport = GankAssessment()
+        XCTAssertTrue(gank_engine_evaluate(engine, &snap, 12.0, &deadReport))
+        XCTAssertTrue(deadReport.enemies.0.is_dead)
+        XCTAssertEqual(deadReport.missing_enemy_count, 0)
+        XCTAssertEqual(deadReport.gank_risk_score, 0.0, accuracy: 0.01)
+
+        // Mark enemy RESPAWNED -> last_seen reset to Dire Base (0.88, 0.12)
+        XCTAssertTrue(gank_engine_set_enemy_alive(engine, 0, true, true, 650.0))
+        snap.clock_time = 650.0
+        var respawnReport = GankAssessment()
+        XCTAssertTrue(gank_engine_evaluate(engine, &snap, 12.0, &respawnReport))
+        XCTAssertFalse(respawnReport.enemies.0.is_dead)
+        XCTAssertEqual(respawnReport.enemies.0.last_seen_x, 0.88, accuracy: 0.01)
+        XCTAssertEqual(respawnReport.enemies.0.last_seen_y, 0.12, accuracy: 0.01)
+    }
 }

@@ -7,6 +7,7 @@
   "codexExecutable": null,
   "codexModel": null,
   "codexTimeoutSeconds": 18.0,
+  "deadPortraitSaturationThreshold": 0.11,
   "enemies": [
     {
       "name": "Spirit Breaker",
@@ -50,8 +51,11 @@
   "minimapOverlayEnabled": true,
   "overlayEnabled": true,
   "recordTelemetry": true,
+  "rhythmRemindersEnabled": true,
   "targetWindowName": "dota",
   "teamIsRadiant": true,
   "telemetryLogDir": "Logs",
+  "topBarDeadDetectionEnabled": true,
+  "unreliableGoldWarnThreshold": 1000,
   "voiceAlertsEnabled": true
 }

@@ -102,6 +102,7 @@ bool RiskEngine::evaluate(
         copy_cstr(rep.hero_name, GANK_NAME_CAP, h.name);
         rep.ever_seen = h.ever_seen;
         rep.visible_now = h.visible_now;
+        rep.is_dead = h.is_dead;
         rep.confidence = h.confidence;
         rep.last_seen_x = h.last_seen_x;
         rep.last_seen_y = h.last_seen_y;
@@ -111,6 +112,13 @@ bool RiskEngine::evaluate(
         rep.velocity_y = h.velocity_y;
         rep.threat_weight = h.threat_weight;
         rep.estimated_travel_sec = -1.0f;
+
+        if (h.is_dead) {
+            rep.individual_risk = 0.0f;
+            copy_cstr(rep.last_seen_zone, GANK_ZONE_CAP, "Dead / Respawning");
+            continue;
+        }
+
         copy_cstr(rep.last_seen_zone, GANK_ZONE_CAP,
                   h.ever_seen ? MinimapTracker::classify_zone(h.last_seen_x, h.last_seen_y) : "Unknown");
 

@@ -102,6 +102,7 @@ void MinimapTracker::reset() {
     for (auto& hero : enemies_) {
         hero.ever_seen = false;
         hero.visible_now = false;
+        hero.is_dead = false;
         hero.confidence = 0.0f;
         hero.last_seen_x = 0.5f;
         hero.last_seen_y = 0.5f;
@@ -232,7 +233,7 @@ void MinimapTracker::update_enemy_state(
     if (!std::isfinite(clock_time)) return;
 
     if (visible && is_finite_unit(norm_x) && is_finite_unit(norm_y)) {
-        if (hero.ever_seen && !paused) {
+        if (hero.ever_seen && !paused && !hero.is_dead) {
             const double dt = clock_time - hero.last_seen_clock;
             if (dt > 0.05 && dt < 10.0) {
                 const float raw_vx = static_cast<float>((norm_x - hero.last_seen_x) / dt);
@@ -242,6 +243,7 @@ void MinimapTracker::update_enemy_state(
                 hero.velocity_y = 0.6f * raw_vy + 0.4f * hero.velocity_y;
             }
         }
+        hero.is_dead = false;
         hero.ever_seen = true;
         hero.visible_now = true;
         hero.confidence = std::clamp(std::isfinite(confidence) ? confidence : 0.0f, 0.0f, 1.0f);
@@ -252,7 +254,9 @@ void MinimapTracker::update_enemy_state(
     } else {
         hero.visible_now = false;
         hero.confidence = 0.0f;
-        if (hero.ever_seen && !paused) {
+        if (hero.is_dead) {
+            hero.missing_seconds = 0.0;
+        } else if (hero.ever_seen && !paused) {
             const double delta = clock_time - hero.last_seen_clock;
             hero.missing_seconds = (delta > 0.0) ? delta : 0.0;
         }
@@ -312,6 +316,42 @@ bool MinimapTracker::observe_enemy(
         return false;
     }
     update_enemy_state(hero, visible, norm_x, norm_y, confidence, clock_time, paused);
+    return true;
+}
+
+bool MinimapTracker::set_enemy_alive(
+    int slot,
+    bool alive,
+    bool team_is_radiant,
+    double clock_time
+) {
+    if (slot < 0 || slot >= GANK_MAX_ENEMIES || !std::isfinite(clock_time)) {
+        return false;
+    }
+    TrackedHero& hero = enemies_[static_cast<size_t>(slot)];
+    if (!hero.configured) {
+        return false;
+    }
+
+    if (!alive) {
+        hero.is_dead = true;
+        hero.visible_now = false;
+        hero.confidence = 0.0f;
+        hero.missing_seconds = 0.0;
+        hero.velocity_x = 0.0f;
+        hero.velocity_y = 0.0f;
+    } else if (hero.is_dead) {
+        // Respawn transition: enemy spawns in their own fountain.
+        hero.is_dead = false;
+        hero.ever_seen = true;
+        hero.visible_now = false;
+        hero.last_seen_x = team_is_radiant ? 0.88f : 0.12f;
+        hero.last_seen_y = team_is_radiant ? 0.12f : 0.88f;
+        hero.last_seen_clock = clock_time;
+        hero.missing_seconds = 0.0;
+        hero.velocity_x = 0.0f;
+        hero.velocity_y = 0.0f;
+    }
     return true;
 }
 
