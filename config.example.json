@@ -55,6 +55,7 @@
   "targetWindowName": "dota",
   "teamIsRadiant": true,
   "telemetryLogDir": "Logs",
+  "templateIconSize": 20,
   "topBarDeadDetectionEnabled": true,
   "unreliableGoldWarnThreshold": 1000,
   "voiceAlertsEnabled": true

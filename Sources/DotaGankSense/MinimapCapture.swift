@@ -14,15 +14,19 @@ struct RGBAImage {
 
 enum TemplateLoader {
     /// Loads a PNG/JPEG hero minimap icon into tightly packed RGBA8888 bytes.
-    static func loadRGBA(fromPath path: String) -> RGBAImage? {
+    /// If `targetSize` > 0, resizes the icon cleanly to `targetSize x targetSize` (e.g. 20x20 for a 256x256 minimap).
+    static func loadRGBA(fromPath path: String, targetSize: Int = 0) -> RGBAImage? {
         let url = URL(fileURLWithPath: path)
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             return nil
         }
-        let w = cgImage.width
-        let h = cgImage.height
-        guard w >= 4, h >= 4, w <= 128, h <= 128 else { return nil }
+        let srcW = cgImage.width
+        let srcH = cgImage.height
+        guard srcW >= 4, srcH >= 4, srcW <= 256, srcH <= 256 else { return nil }
+
+        let w = (targetSize >= 8 && targetSize <= 64) ? targetSize : srcW
+        let h = (targetSize >= 8 && targetSize <= 64) ? targetSize : srcH
 
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -39,6 +43,7 @@ enum TemplateLoader {
         ) else {
             return nil
         }
+        ctx.interpolationQuality = .high
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         return RGBAImage(width: w, height: h, rgba: rgba)
     }

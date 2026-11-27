@@ -41,7 +41,10 @@ struct AppConfig: Codable {
     var gsiPort: UInt16 = 3001
     var teamIsRadiant: Bool = true
     var captureFPS: Double = 3.0
-    var matchThreshold: Float = 0.72
+    var matchThreshold: Float = 0.66
+    /// Target square pixel size when resizing loaded hero icon PNGs for the 256x256 minimap frame.
+    /// Official Valve minimap icons are 32x32; 20px fits default Dota 2 minimap icon scale (~100%). Set 0 to keep native PNG size.
+    var templateIconSize: Int = 20
     /// When true, ScreenCaptureKit locks onto the Dota 2 application window (ideal for macOS Windowed mode)
     /// and applies `minimapROI` relative to the game window frame; falls back to main display if not found.
     var captureTargetWindow: Bool = true

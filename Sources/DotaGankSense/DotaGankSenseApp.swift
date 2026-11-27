@@ -62,7 +62,7 @@ final class LiveCoordinator: @unchecked Sendable {
             var loaded: RGBAImage? = nil
             if let file = enemy.templateFile {
                 let path = file.hasPrefix("/") ? file : baseDir.appendingPathComponent(file).path
-                loaded = TemplateLoader.loadRGBA(fromPath: path)
+                loaded = TemplateLoader.loadRGBA(fromPath: path, targetSize: config.templateIconSize)
             }
             if let img = loaded {
                 engine.registerEnemy(
@@ -82,7 +82,7 @@ final class LiveCoordinator: @unchecked Sendable {
 
         if let localFile = config.localHeroTemplateFile {
             let path = localFile.hasPrefix("/") ? localFile : baseDir.appendingPathComponent(localFile).path
-            if let img = TemplateLoader.loadRGBA(fromPath: path) {
+            if let img = TemplateLoader.loadRGBA(fromPath: path, targetSize: config.templateIconSize) {
                 engine.registerLocalTemplate(rgba: img.rgba, width: Int32(img.width), height: Int32(img.height))
                 print("[Init] Loaded local hero template (\(img.width)x\(img.height))")
             }
@@ -226,7 +226,7 @@ final class LiveCoordinator: @unchecked Sendable {
             for (idx, enemy) in state.spectatorEnemies.prefix(5).enumerated() {
                 let pngPath = baseDir.appendingPathComponent("\(enemy.heroID).png").path
                 let weight = HeroLocalization.defaultThreatWeight(for: enemy.heroID)
-                if let img = TemplateLoader.loadRGBA(fromPath: pngPath) {
+                if let img = TemplateLoader.loadRGBA(fromPath: pngPath, targetSize: config.templateIconSize) {
                     engine.registerEnemy(
                         slot: Int32(idx),
                         name: enemy.heroID,
