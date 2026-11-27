@@ -222,6 +222,35 @@ cp config.example.json config.json
    .build/release/DotaGankSense --run --config config.json
    ```
 
+### `config.json` 逐字段配置说明
+
+| 字段 | 默认值 | 说明与调参建议 |
+| --- | --- | --- |
+| `gsiPort` | `3001` | 本地 GSI HTTP 监听端口，需与 Dota 2 `.cfg` 中的端口一致 |
+| `teamIsRadiant` | `true` | 默认己方阵营（收到 GSI `player.team_name` 后会自动覆盖） |
+| `captureTargetWindow` | `true` | 自动用 `ScreenCaptureKit` 锁定 Dota 2 窗口（窗口模式必开）；找不到窗口时回退主显示器 |
+| `targetWindowName` | `"dota"` | 匹配游戏窗口名 / Bundle ID 的关键字（不区分大小写） |
+| `minimapROI` | `{x:0, y:0.74, w:0.145, h:0.26}` | 小地图在窗口（或屏幕）内的归一化区域 `[0, 1]`，原点左上角；带标题栏的窗口模式建议按实机微调 `y` |
+| `captureFPS` | `3.0` | 小地图采样帧率（上限 `15.0`）。想提高抓敌方「一闪而过」的概率，M5 上推荐直接调到 **`8.0–10.0`** |
+| `matchThreshold` | `0.72` | 头像 Masked NCC + RGB 综合匹配阈值（`0.30–0.99`）；漏检多可降至 `0.65`，误检多可升至 `0.76` |
+| `heroTemplateDir` | `"Assets/heroes"` | 英雄小地图头像 PNG 所在目录（建议直接裁自同分辨率小地图，透明底最佳） |
+| `localHeroTemplateFile` | `null` | 可选：己方英雄头像 PNG，用于在无 GSI 坐标时通过小地图视觉定位自己 |
+| `enemies` | 5 人数组 | 敌方英雄列表，每项含 `name`、`threatWeight`（`0.5–2.0`）、`templateFile` |
+| `overlayEnabled` | `true` | 是否显示状态 HUD 面板 |
+| `hudWindowMode` | `"standalone"` | `"standalone"`：独立可拖动旁栏窗口（推荐，拖到 Dota 2 窗口旁或副屏不挡视野）；`"overlay"`：游戏内右上角透明穿透叠层 |
+| `hudAlwaysOnTop` | `false` | 仅 `"standalone"` 模式生效：`true` 置顶，`false` 普通并排窗口 |
+| `hudMiniRadarEnabled` | `true` | 是否在 HUD 面板中嵌入 156×156 独立战术雷达 |
+| `minimapOverlayEnabled` | `true` | 是否在游戏小地图正上方叠加透明点击穿透的残影/方向箭头/到达虚线圈叠层 |
+| `voiceAlertsEnabled` | `true` | 高危时是否触发 macOS 原生中文语音播报 |
+| `codexEnabled` | `true` | 是否启用本地订阅的 Codex CLI 做高危战术研判 |
+| `codexExecutable` | `null` | `codex` 可执行文件路径；`null` 表示自动搜索 `PATH`、Homebrew 和 `nvm` |
+| `codexModel` | `null` | 指定 Codex 模型名；`null` 表示沿用 `~/.codex/config.toml` 默认模型 |
+| `codexAttachMinimapImage` | `false` | 设为 `true` 时通过 `-i` 附带当前小地图裁剪 PNG 给 Codex 多模态分析（会略微增加耗时） |
+| `codexCooldownSeconds` | `14.0` | 两次 Codex 调用之间的最小冷却秒数，防止高频刷屏 |
+| `codexTimeoutSeconds` | `18.0` | 单次 Codex 调用超时时间，超时自动终止子进程不阻塞主循环 |
+| `recordTelemetry` | `true` | 是否自动录制 1 Hz JSONL 日志用于 `--eval` 录像回测 |
+| `telemetryLogDir` | `"Logs"` | 评估日志输出目录 |
+
 ### 第五步：用录像做回测评估与误报/漏报校准（`--eval`）
 只要 `config.json` 中 `recordTelemetry` 为 `true`（默认开启），每次运行 `--run`（实战或播放 Dota 2 录像第一视角）都会自动在 `Logs/session_<时间>.jsonl` 记录每秒的状态、风险分和 Codex 研判。
 
