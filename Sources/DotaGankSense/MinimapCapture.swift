@@ -72,16 +72,30 @@ enum TemplateLoader {
 }
 
 /// Captures the configured minimap ROI on macOS using ScreenCaptureKit.
+/// Supports locking directly onto the Dota 2 window (macOS Windowed mode) or falling back to full display.
 final class MinimapCapture: NSObject, SCStreamOutput {
     private let roi: NormalizedRect
     private let fps: Double
+    private let captureTargetWindow: Bool
+    private let targetWindowName: String
+    private let onTargetBounds: ((CGRect, String) -> Void)?
     private let onFrame: (RGBAImage) -> Void
     private var stream: SCStream?
     private let videoQueue = DispatchQueue(label: "dota.ganksense.capture")
 
-    init(roi: NormalizedRect, fps: Double, onFrame: @escaping (RGBAImage) -> Void) {
+    init(
+        roi: NormalizedRect,
+        fps: Double,
+        captureTargetWindow: Bool = true,
+        targetWindowName: String = "dota",
+        onTargetBounds: ((CGRect, String) -> Void)? = nil,
+        onFrame: @escaping (RGBAImage) -> Void
+    ) {
         self.roi = roi
         self.fps = max(1.0, min(fps, 15.0))
+        self.captureTargetWindow = captureTargetWindow
+        self.targetWindowName = targetWindowName.lowercased()
+        self.onTargetBounds = onTargetBounds
         self.onFrame = onFrame
         super.init()
     }
@@ -92,18 +106,32 @@ final class MinimapCapture: NSObject, SCStreamOutput {
             throw NSError(domain: "MinimapCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: "No display available"])
         }
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter: SCContentFilter
+        let sourceWidth: Double
+        let sourceHeight: Double
+
+        if captureTargetWindow, let targetWin = findTargetWindow(in: content.windows) {
+            filter = SCContentFilter(desktopIndependentWindow: targetWin)
+            sourceWidth = Double(targetWin.frame.width)
+            sourceHeight = Double(targetWin.frame.height)
+            let label = targetWin.owningApplication?.applicationName ?? targetWin.title ?? "Dota 2 Window"
+            onTargetBounds?(targetWin.frame, "window:\(label)")
+        } else {
+            filter = SCContentFilter(display: display, excludingWindows: [])
+            sourceWidth = Double(display.width)
+            sourceHeight = Double(display.height)
+            onTargetBounds?(CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight), "display:main")
+        }
+
         let config = SCStreamConfiguration()
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
         config.queueDepth = 2
 
-        let displayW = Double(display.width)
-        let displayH = Double(display.height)
-        let cropX = max(0.0, min(roi.x, 0.95)) * displayW
-        let cropY = max(0.0, min(roi.y, 0.95)) * displayH
-        let cropW = max(32.0, min(roi.width * displayW, displayW - cropX))
-        let cropH = max(32.0, min(roi.height * displayH, displayH - cropY))
+        let cropX = max(0.0, min(roi.x, 0.95)) * sourceWidth
+        let cropY = max(0.0, min(roi.y, 0.95)) * sourceHeight
+        let cropW = max(32.0, min(roi.width * sourceWidth, sourceWidth - cropX))
+        let cropH = max(32.0, min(roi.height * sourceHeight, sourceHeight - cropY))
 
         config.sourceRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
         // Normalize output size to <= 256x256 for fast C++ template matching.
@@ -116,6 +144,21 @@ final class MinimapCapture: NSObject, SCStreamOutput {
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: videoQueue)
         try await stream.startCapture()
         self.stream = stream
+    }
+
+    private func findTargetWindow(in windows: [SCWindow]) -> SCWindow? {
+        guard !targetWindowName.isEmpty else { return nil }
+        return windows
+            .filter { w in
+                guard w.frame.width >= 300, w.frame.height >= 200 else { return false }
+                let appName = (w.owningApplication?.applicationName ?? "").lowercased()
+                let bundleID = (w.owningApplication?.bundleIdentifier ?? "").lowercased()
+                let title = (w.title ?? "").lowercased()
+                return appName.contains(targetWindowName) ||
+                       bundleID.contains(targetWindowName) ||
+                       title.contains(targetWindowName)
+            }
+            .max(by: { ($0.frame.width * $0.frame.height) < ($1.frame.width * $1.frame.height) })
     }
 
     func stop() async {

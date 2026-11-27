@@ -1,5 +1,6 @@
 {
   "captureFPS": 3.0,
+  "captureTargetWindow": true,
   "codexAttachMinimapImage": false,
   "codexCooldownSeconds": 14.0,
   "codexEnabled": true,
@@ -47,6 +48,7 @@
   "minimapOverlayEnabled": true,
   "overlayEnabled": true,
   "recordTelemetry": true,
+  "targetWindowName": "dota",
   "teamIsRadiant": true,
   "telemetryLogDir": "Logs",
   "voiceAlertsEnabled": true

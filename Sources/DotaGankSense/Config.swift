@@ -28,7 +28,11 @@ struct AppConfig: Codable {
     var teamIsRadiant: Bool = true
     var captureFPS: Double = 3.0
     var matchThreshold: Float = 0.72
-    /// Uncalibrated until user calibrates on their display + Dota 2 HUD settings.
+    /// When true, ScreenCaptureKit locks onto the Dota 2 application window (ideal for macOS Windowed mode)
+    /// and applies `minimapROI` relative to the game window frame; falls back to main display if not found.
+    var captureTargetWindow: Bool = true
+    var targetWindowName: String = "dota"
+    /// Uncalibrated until user calibrates on their display/window + Dota 2 HUD settings.
     var minimapROI: NormalizedRect = .uncalibratedDefaultBottomLeft
     var heroTemplateDir: String = "Assets/heroes"
     var localHeroTemplateFile: String? = nil

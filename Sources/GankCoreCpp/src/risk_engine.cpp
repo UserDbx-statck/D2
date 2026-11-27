@@ -89,6 +89,8 @@ bool RiskEngine::evaluate(
     const auto& enemies = tracker.enemies();
     int32_t tracked_count = 0;
     int32_t missing_count = 0;
+    int32_t active_missing_count = 0;
+    int32_t visible_close_count = 0;
     float total_enemy_pressure = 0.0f;
 
     for (int i = 0; i < GANK_MAX_ENEMIES; ++i) {
@@ -116,7 +118,7 @@ bool RiskEngine::evaluate(
             // Never seen yet during active game -> mild baseline uncertainty after horn
             if (snapshot.clock_time > 20.0) {
                 ++missing_count;
-                rep.individual_risk = 8.0f * h.threat_weight;
+                rep.individual_risk = 4.0f * h.threat_weight;
                 total_enemy_pressure += rep.individual_risk;
             }
             continue;
@@ -128,10 +130,14 @@ bool RiskEngine::evaluate(
         rep.estimated_travel_sec = travel_sec;
 
         if (h.visible_now) {
-            // Visible enemy is only an immediate threat if very close to you.
+            // Visible enemy is an immediate threat when close (< 8s travel).
             if (travel_sec < 8.0f) {
-                rep.individual_risk = clamp_float((8.0f - travel_sec) * 3.5f * h.threat_weight, 0.0f, 35.0f);
-                total_enemy_pressure += rep.individual_risk;
+                const float raw_vis = clamp_float((8.0f - travel_sec) * 3.5f * h.threat_weight, 0.0f, 35.0f);
+                rep.individual_risk = raw_vis;
+                if (raw_vis >= 10.0f) {
+                    ++visible_close_count;
+                    total_enemy_pressure += raw_vis * 0.90f;
+                }
             }
             continue;
         }
@@ -140,9 +146,13 @@ bool RiskEngine::evaluate(
         ++missing_count;
         const float miss = static_cast<float>(h.missing_seconds);
 
-        // Missing window curve: peaks when enemy has had just enough time to rotate/smoke to you.
+        // Missing window curve calibrated against real replay data:
+        // Active rotation window (4-35s) carries full weight; stale absences (>35s/55s)
+        // decay sharply to avoid false alarms from jungle farming or dead/respawning heroes.
         float time_factor = 0.0f;
-        if (miss >= 4.0f && miss <= 45.0f) {
+        float window_scale = 0.65f;
+        if (miss >= 4.0f && miss <= 35.0f) {
+            ++active_missing_count;
             const float arrival_ratio = miss / std::max(travel_sec, 6.0f);
             if (arrival_ratio >= 0.45f && arrival_ratio <= 2.2f) {
                 time_factor = 1.0f;
@@ -151,12 +161,17 @@ bool RiskEngine::evaluate(
             } else {
                 time_factor = clamp_float(1.0f - (arrival_ratio - 2.2f) * 0.25f, 0.35f, 1.0f);
             }
-        } else if (miss > 45.0f) {
-            // Long absence: still dangerous (could be smoked or farming deep), lower peak than fresh rotation.
+        } else if (miss > 35.0f && miss <= 55.0f) {
             time_factor = 0.40f;
+            window_scale = 0.25f;
+        } else if (miss > 55.0f) {
+            rep.individual_risk = 1.5f * h.threat_weight;
+            total_enemy_pressure += rep.individual_risk;
+            continue;
         } else {
             // Brief fog dip (< 4s)
-            time_factor = 0.15f;
+            time_factor = 0.12f;
+            window_scale = 0.50f;
         }
 
         // Velocity alignment: did they walk toward our position right before vanishing?
@@ -170,9 +185,9 @@ bool RiskEngine::evaluate(
             }
         }
 
-        const float base_threat = (18.0f * time_factor + approach_bonus) * h.threat_weight;
-        rep.individual_risk = clamp_float(base_threat, 0.0f, 45.0f);
-        total_enemy_pressure += rep.individual_risk;
+        const float base_threat = clamp_float((18.0f * time_factor + approach_bonus) * h.threat_weight, 0.0f, 45.0f);
+        rep.individual_risk = base_threat;
+        total_enemy_pressure += base_threat * window_scale;
     }
 
     out.tracked_enemy_count = tracked_count;
@@ -186,14 +201,17 @@ bool RiskEngine::evaluate(
         return true;
     }
 
-    // Multi-missing synergy (smoke / coordinated rotation risk)
-    float multi_missing_bonus = 0.0f;
-    if (missing_count >= 4) {
-        multi_missing_bonus = 18.0f;
-    } else if (missing_count == 3) {
-        multi_missing_bonus = 10.0f;
-    } else if (missing_count == 2) {
-        multi_missing_bonus = 4.0f;
+    // Active rotation synergy + visible-plus-missing pincer synergy
+    float synergy_bonus = 0.0f;
+    if (active_missing_count >= 4) {
+        synergy_bonus = 16.0f;
+    } else if (active_missing_count == 3) {
+        synergy_bonus = 9.0f;
+    } else if (active_missing_count == 2) {
+        synergy_bonus = 3.0f;
+    }
+    if (visible_close_count >= 1 && active_missing_count >= 1) {
+        synergy_bonus += 8.0f * static_cast<float>(std::min(visible_close_count, 2));
     }
 
     // Vision / night penalty
@@ -201,17 +219,17 @@ bool RiskEngine::evaluate(
     if (snapshot.nightstalker_night) {
         env_modifier = 1.25f;
     } else if (!snapshot.daytime) {
-        env_modifier = 1.12f;
+        env_modifier = 1.16f;
     }
 
     // Exposure scales how punishable a gank is
-    const float exposure_scale = 0.65f + 0.65f * exposure;
-    float raw_gank_risk = (total_enemy_pressure + multi_missing_bonus) * env_modifier * exposure_scale;
+    const float exposure_scale = 0.45f + 0.95f * exposure;
+    float raw_gank_risk = (total_enemy_pressure + synergy_bonus) * env_modifier * exposure_scale;
 
     // Survivability adjustments
     const float hp = clamp_float(snapshot.local_hp_percent, 0.0f, 1.0f);
     if (hp < 0.55f) {
-        raw_gank_risk += (0.55f - hp) * 28.0f;
+        raw_gank_risk += (0.55f - hp) * 38.0f;
     }
     if (snapshot.has_bkb_ready) raw_gank_risk -= 8.0f;
     if (snapshot.has_escape_ready) raw_gank_risk -= 7.0f;
@@ -225,9 +243,9 @@ bool RiskEngine::evaluate(
 
     if (out.gank_risk_score >= 75.0f) {
         out.risk_level = GANK_RISK_CRITICAL;
-    } else if (out.gank_risk_score >= 52.0f) {
+    } else if (out.gank_risk_score >= 60.0f) {
         out.risk_level = GANK_RISK_HIGH;
-    } else if (out.gank_risk_score >= 28.0f) {
+    } else if (out.gank_risk_score >= 35.0f) {
         out.risk_level = GANK_RISK_MEDIUM;
     } else {
         out.risk_level = GANK_RISK_LOW;

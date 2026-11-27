@@ -17,6 +17,22 @@ enum OverlayGeometry {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
+    /// Converts a normalized ROI inside a top-left-origin window frame (e.g. SCWindow.frame)
+    /// into macOS Cocoa screen coordinates (bottom-left origin).
+    static func cocoaRect(for roi: NormalizedRect, inWindowTopLeft windowFrame: CGRect, screenFrame: CGRect) -> CGRect {
+        let rx = max(0.0, min(roi.x, 0.98))
+        let ry = max(0.0, min(roi.y, 0.98))
+        let rw = max(0.02, min(roi.width, 1.0 - rx))
+        let rh = max(0.02, min(roi.height, 1.0 - ry))
+
+        let width = rw * windowFrame.width
+        let height = rh * windowFrame.height
+        let topLeftX = windowFrame.origin.x + rx * windowFrame.width
+        let topLeftY = windowFrame.origin.y + ry * windowFrame.height
+        let cocoaY = screenFrame.origin.y + screenFrame.height - topLeftY - height
+        return CGRect(x: topLeftX, y: cocoaY, width: width, height: height)
+    }
+
     static func shortHeroTag(_ name: String) -> String {
         let parts = name.split(separator: " ")
         if parts.count >= 2 {
@@ -311,6 +327,15 @@ final class OverlayWindowController {
             self.hudPanel = nil
             self.minimapPanel?.close()
             self.minimapPanel = nil
+        }
+    }
+
+    func updateMinimapBounds(windowFrameTopLeft: CGRect, roi: NormalizedRect) {
+        DispatchQueue.main.async {
+            guard let panel = self.minimapPanel else { return }
+            let fullFrame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let newRect = OverlayGeometry.cocoaRect(for: roi, inWindowTopLeft: windowFrameTopLeft, screenFrame: fullFrame)
+            panel.setFrame(newRect, display: true)
         }
     }
 

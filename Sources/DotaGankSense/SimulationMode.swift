@@ -222,6 +222,18 @@ enum SimulationMode {
                          abs(cocoaRect.height - 260.0) < 0.01 &&
                          OverlayGeometry.shortHeroTag("Spirit Breaker") == "SB"
 
+        // Windowed-mode geometry check: 1280x720 window at top-left (100, 80) on 1600x1000 screen
+        let winRect = OverlayGeometry.cocoaRect(
+            for: NormalizedRect(x: 0.0, y: 0.75, width: 0.15, height: 0.25),
+            inWindowTopLeft: CGRect(x: 100, y: 80, width: 1280, height: 720),
+            screenFrame: CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        )
+        // topLeftY = 80 + 0.75*720 = 620, height = 180 -> cocoaY = 1000 - 620 - 180 = 200
+        let winGeometryOK = abs(winRect.origin.x - 100.0) < 0.01 &&
+                            abs(winRect.origin.y - 200.0) < 0.01 &&
+                            abs(winRect.width - 192.0) < 0.01 &&
+                            abs(winRect.height - 180.0) < 0.01
+
         return summary.totalEvents == 2 &&
                summary.truePositives == 1 &&
                summary.falseNegatives == 1 &&
@@ -232,7 +244,8 @@ enum SimulationMode {
                drop5s.count == 1 &&
                drop6s.count == 1 &&
                drop10s.isEmpty &&
-               geometryOK
+               geometryOK &&
+               winGeometryOK
     }
 
     private static func makeBackgroundMap(size: Int) -> [UInt8] {

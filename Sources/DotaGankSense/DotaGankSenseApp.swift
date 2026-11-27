@@ -106,9 +106,20 @@ final class LiveCoordinator: @unchecked Sendable {
             print("[GSI] Failed to start server: \(error.localizedDescription)")
         }
 
-        let capturer = MinimapCapture(roi: config.minimapROI, fps: config.captureFPS) { [weak self] frame in
-            self?.handleMinimapFrame(frame)
-        }
+        let capturer = MinimapCapture(
+            roi: config.minimapROI,
+            fps: config.captureFPS,
+            captureTargetWindow: config.captureTargetWindow,
+            targetWindowName: config.targetWindowName,
+            onTargetBounds: { [weak self] bounds, mode in
+                guard let self = self else { return }
+                print("[Capture] Target attached (\(mode)): \(Int(bounds.origin.x)),\(Int(bounds.origin.y)) \(Int(bounds.width))x\(Int(bounds.height))")
+                self.overlay.updateMinimapBounds(windowFrameTopLeft: bounds, roi: self.config.minimapROI)
+            },
+            onFrame: { [weak self] frame in
+                self?.handleMinimapFrame(frame)
+            }
+        )
         self.capture = capturer
         Task {
             do {

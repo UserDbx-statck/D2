@@ -183,7 +183,10 @@ curl -X POST http://127.0.0.1:3001/ \
 ## 5. 接入真实 Dota 2 对局与校准步骤
 
 ### 第一步：调整 Dota 2 游戏内设置
-1. **显示模式**：设为 **无边框窗口（Borderless Window）**（macOS 下独占全屏会遮挡第三方悬浮窗；如果你只需要语音提醒可以忽略此项）。
+1. **显示模式**：**原生支持「窗口模式（Windowed）」与「无边框窗口（Borderless Window）」**。
+   - 在部分 Apple Silicon Mac（如 M5 原生 Steam 版 Dota 2）上，视频设置仅提供「窗口模式」——**完全支持**，且原生透明悬浮窗（`NSPanel`）在窗口模式下叠加更稳定。
+   - 默认 `config.json` 中 `captureTargetWindow: true`（`targetWindowName: "dota"`），启动时 `ScreenCaptureKit` 会自动锁定 Dota 2 窗口本身，`minimapROI` 按**游戏窗口内部比例**计算，小地图透明残影叠层也会自动贴合到 Dota 2 窗口的对应位置（先启动 Dota 2 再启动 `--run` 即可自动锁定；未检测到游戏窗口时自动回退为主显示器）。
+   - 如果需要去掉窗口标题栏，也可在 Steam Dota 2 启动项尝试添加 `-noborder`；保留默认窗口标题栏时，校准 `minimapROI` 时注意窗口顶部标题栏约占 28pt（可把 `y` 微调增加约 `0.02–0.03`）。
 2. **小地图设置**：开启 **「小地图始终显示英雄头像」**（比彩色箭头更稳定、更抗误报）。
 
 ### 第二步：写入 Dota 2 GSI 配置文件

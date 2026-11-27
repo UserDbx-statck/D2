@@ -445,7 +445,7 @@ func sampleTick(
 		exposure := computeLaneExposure(localX, localY, isRadiant)
 
 		var enemySnaps []TelemetryEnemySnapshot
-		var trackedCount, missingCount int32
+		var trackedCount, missingCount, activeMissingCount, visibleCloseCount int32
 		totalPressure := 0.0
 		nearbyEnemies := 0
 
@@ -498,7 +498,7 @@ func sampleTick(
 			if !tr.everSeen {
 				if clockTime > 20.0 {
 					missingCount++
-					indRisk = 8.0
+					indRisk = 4.0
 					totalPressure += indRisk
 				}
 			} else {
@@ -514,34 +514,46 @@ func sampleTick(
 				if tr.visibleNow {
 					if travelSec < 8.0 {
 						indRisk = clamp((8.0-travelSec)*3.5, 0, 35)
-						totalPressure += indRisk
+						if indRisk >= 10.0 {
+							visibleCloseCount++
+							totalPressure += indRisk * 0.90
+						}
 					}
 				} else {
 					missingCount++
 					miss := tr.missingSec
-					timeFactor := 0.15
-					if miss >= 4.0 && miss <= 45.0 {
-						ratio := miss / math.Max(travelSec, 6.0)
-						if ratio >= 0.45 && ratio <= 2.2 {
-							timeFactor = 1.0
-						} else if ratio < 0.45 {
-							timeFactor = clamp(ratio/0.45, 0.15, 1.0)
-						} else {
-							timeFactor = clamp(1.0-(ratio-2.2)*0.25, 0.35, 1.0)
+					if miss > 55.0 {
+						indRisk = 1.5
+						totalPressure += indRisk
+					} else {
+						timeFactor := 0.12
+						winScale := 0.50
+						if miss >= 4.0 && miss <= 35.0 {
+							activeMissingCount++
+							winScale = 0.65
+							ratio := miss / math.Max(travelSec, 6.0)
+							if ratio >= 0.45 && ratio <= 2.2 {
+								timeFactor = 1.0
+							} else if ratio < 0.45 {
+								timeFactor = clamp(ratio/0.45, 0.15, 1.0)
+							} else {
+								timeFactor = clamp(1.0-(ratio-2.2)*0.25, 0.35, 1.0)
+							}
+						} else if miss > 35.0 {
+							timeFactor = 0.40
+							winScale = 0.25
 						}
-					} else if miss > 45.0 {
-						timeFactor = 0.40
-					}
-					approachBonus := 0.0
-					speed := math.Hypot(tr.vx, tr.vy)
-					if dist > 0.03 && speed > 0.005 {
-						dot := (dx*tr.vx + dy*tr.vy) / (dist * speed)
-						if dot > 0.35 {
-							approachBonus = 6.0 * dot
+						approachBonus := 0.0
+						speed := math.Hypot(tr.vx, tr.vy)
+						if dist > 0.03 && speed > 0.005 {
+							dot := (dx*tr.vx + dy*tr.vy) / (dist * speed)
+							if dot > 0.35 {
+								approachBonus = 6.0 * dot
+							}
 						}
+						indRisk = clamp(18.0*timeFactor+approachBonus, 0, 45)
+						totalPressure += indRisk * winScale
 					}
-					indRisk = clamp(18.0*timeFactor+approachBonus, 0, 45)
-					totalPressure += indRisk
 				}
 			}
 
@@ -560,31 +572,38 @@ func sampleTick(
 		farmRisk := 0.0
 		riskLevel := int32(0)
 		if me.alive {
-			multiBonus := 0.0
-			if missingCount >= 4 {
-				multiBonus = 18.0
-			} else if missingCount == 3 {
-				multiBonus = 10.0
-			} else if missingCount == 2 {
-				multiBonus = 4.0
+			synergyBonus := 0.0
+			if activeMissingCount >= 4 {
+				synergyBonus = 16.0
+			} else if activeMissingCount == 3 {
+				synergyBonus = 9.0
+			} else if activeMissingCount == 2 {
+				synergyBonus = 3.0
+			}
+			if visibleCloseCount >= 1 && activeMissingCount >= 1 {
+				vc := visibleCloseCount
+				if vc > 2 {
+					vc = 2
+				}
+				synergyBonus += 8.0 * float64(vc)
 			}
 			envMod := 1.0
 			if nightstalkerNight {
 				envMod = 1.25
 			} else if !daytime {
-				envMod = 1.12
+				envMod = 1.16
 			}
-			raw := (totalPressure + multiBonus) * envMod * (0.65 + 0.65*exposure)
+			raw := (totalPressure + synergyBonus) * envMod * (0.45 + 0.95*exposure)
 			if me.hpPct < 0.55 {
-				raw += (0.55 - me.hpPct) * 28.0
+				raw += (0.55 - me.hpPct) * 38.0
 			}
 			gankRisk = clamp(raw, 0, 100)
 			farmRisk = clamp(gankRisk*0.75+exposure*30.0, 0, 100)
 			if gankRisk >= 75 {
 				riskLevel = 3
-			} else if gankRisk >= 52 {
+			} else if gankRisk >= 60 {
 				riskLevel = 2
-			} else if gankRisk >= 28 {
+			} else if gankRisk >= 35 {
 				riskLevel = 1
 			}
 		}
