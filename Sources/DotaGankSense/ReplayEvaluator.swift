@@ -173,6 +173,10 @@ enum ReplayEvaluator {
         }
 
         // Auto-extract from GSI if no manual labels cover that window
+        guard records.count >= 2 else {
+            return events.sorted { $0.clockTime < $1.clockTime }
+        }
+
         var lastAutoEventClock: Double = -1e9
         for i in 1..<records.count {
             let prev = records[i - 1]
@@ -192,16 +196,20 @@ enum ReplayEvaluator {
             if curr.localHeroAlive && prev.localHeroAlive &&
                !curr.localZone.contains("Base") &&
                curr.clockTime - lastAutoEventClock >= 25.0 {
-                // Look back up to 6 seconds for peak HP
-                var recentPeakHP = prev.localHPPercent
+                // Only inspect historical samples strictly within the 6.0s lookback window.
+                var recentPeakHP: Float? = nil
                 var j = i - 1
                 while j >= 0 && (curr.clockTime - records[j].clockTime) <= 6.0 {
                     if records[j].localHeroAlive {
-                        recentPeakHP = max(recentPeakHP, records[j].localHPPercent)
+                        if let currentPeak = recentPeakHP {
+                            recentPeakHP = max(currentPeak, records[j].localHPPercent)
+                        } else {
+                            recentPeakHP = records[j].localHPPercent
+                        }
                     }
                     j -= 1
                 }
-                if recentPeakHP - curr.localHPPercent >= 0.45 {
+                if let peak = recentPeakHP, peak - curr.localHPPercent >= 0.45 {
                     if !hasNearbyEvent(events, clock: curr.clockTime, tolerance: 20.0) {
                         events.append(GroundTruthEvent(clockTime: curr.clockTime, source: "heavy_hp_drop", zone: curr.localZone))
                         lastAutoEventClock = curr.clockTime

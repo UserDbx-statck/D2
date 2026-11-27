@@ -284,6 +284,10 @@ struct DotaGankSenseCLI {
 
             do {
                 let records = try ReplayEvaluator.loadRecords(fromPath: logPath)
+                guard !records.isEmpty else {
+                    fputs("Error: No valid telemetry records found in \(logPath) (file is empty or contains no parseable JSONL lines).\n", stderr)
+                    exit(1)
+                }
                 let events = ReplayEvaluator.extractGroundTruthEvents(records: records, manualTimestamps: manualLabels)
                 ReplayEvaluator.printReport(records: records, events: events, threshold: threshold, lookaheadSeconds: windowSec)
             } catch {

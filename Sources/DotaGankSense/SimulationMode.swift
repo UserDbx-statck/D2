@@ -192,11 +192,35 @@ enum SimulationMode {
         let events = ReplayEvaluator.extractGroundTruthEvents(records: records)
         let summary = ReplayEvaluator.evaluate(records: records, events: events, threshold: 52.0, lookaheadSeconds: 25.0)
         ReplayEvaluator.printReport(records: records, events: events, threshold: 52.0, lookaheadSeconds: 25.0)
+
+        // Issue #3 boundary check: 0 records and 1 record must not trap
+        let emptyEvents = ReplayEvaluator.extractGroundTruthEvents(records: [])
+        let singleEvents = ReplayEvaluator.extractGroundTruthEvents(records: [makeRec(t: 100, alive: true, hp: 0.9, risk: 20)])
+
+        // Issue #2 boundary checks: 5s (hit), exact 6s (hit), 10s (no hit) for 90% -> 40% HP drop
+        let drop5s = ReplayEvaluator.extractGroundTruthEvents(records: [
+            makeRec(t: 100, alive: true, hp: 0.90, risk: 10),
+            makeRec(t: 105, alive: true, hp: 0.40, risk: 10)
+        ])
+        let drop6s = ReplayEvaluator.extractGroundTruthEvents(records: [
+            makeRec(t: 100, alive: true, hp: 0.90, risk: 10),
+            makeRec(t: 106, alive: true, hp: 0.40, risk: 10)
+        ])
+        let drop10s = ReplayEvaluator.extractGroundTruthEvents(records: [
+            makeRec(t: 100, alive: true, hp: 0.90, risk: 10),
+            makeRec(t: 110, alive: true, hp: 0.40, risk: 10)
+        ])
+
         return summary.totalEvents == 2 &&
                summary.truePositives == 1 &&
                summary.falseNegatives == 1 &&
                summary.falsePositives == 1 &&
-               abs(summary.avgLeadTimeSec - 18.0) < 0.01
+               abs(summary.avgLeadTimeSec - 18.0) < 0.01 &&
+               emptyEvents.isEmpty &&
+               singleEvents.isEmpty &&
+               drop5s.count == 1 &&
+               drop6s.count == 1 &&
+               drop10s.isEmpty
     }
 
     private static func makeBackgroundMap(size: Int) -> [UInt8] {

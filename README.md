@@ -60,11 +60,17 @@ Dota 2 客户端 (无边框窗口)
 
 ### 前置环境
 - **系统**：macOS 14.0 及以上（Apple Silicon M1 / M2 / M3 / M4 / M5）。
-- **编译工具**：Xcode 16+ 或 Xcode Command Line Tools（自带 Swift 6 与 Apple Clang C++20）。
+- **编译与运行（`swift build`、`--simulate`、`--eval`、`--run`）**：仅需独立 **Xcode Command Line Tools**（自带 Swift 6 与 Apple Clang C++20）即可：
   ```bash
   xcode-select --install
   swift --version
   clang++ --version
+  ```
+- **运行 XCTest 单元测试（`swift test`）**：`XCTest` 框架仅随完整 **Xcode** 提供，独立 Command Line Tools 下运行 `swift test` 会报 `no such module 'XCTest'`（不影响构建产物与 `--simulate`/`--eval`/`--run` 运行）。如需跑 `swift test`，请安装完整 Xcode 并切换开发者目录：
+  ```bash
+  sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+  xcode-select -p
+  swift test
   ```
 - **Node.js（用于安装 Codex CLI）**：推荐使用 `nvm` 或 Homebrew 安装 Node.js 20/22+。
 
