@@ -102,6 +102,12 @@ final class GankEngineWrapper {
         gank_engine_reset(handle)
     }
 
+    func clearEnemies() {
+        lock.lock()
+        defer { lock.unlock() }
+        gank_engine_clear_enemies(handle)
+    }
+
     @discardableResult
     func registerEnemy(slot: Int32, name: String, threatWeight: Float, rgba: [UInt8]? = nil, width: Int32 = 0, height: Int32 = 0) -> Bool {
         lock.lock()

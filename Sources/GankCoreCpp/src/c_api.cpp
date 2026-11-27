@@ -29,6 +29,12 @@ void gank_engine_reset(GankEngine* engine) {
     engine->risk.reset();
 }
 
+void gank_engine_clear_enemies(GankEngine* engine) {
+    if (!engine) return;
+    engine->tracker.clear_enemies();
+    engine->risk.reset();
+}
+
 bool gank_engine_register_enemy(
     GankEngine* engine,
     int32_t slot,

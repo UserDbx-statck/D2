@@ -172,4 +172,30 @@ final class GankCoreTests: XCTestCase {
         XCTAssertEqual(respawnReport.enemies.0.last_seen_x, 0.88, accuracy: 0.01)
         XCTAssertEqual(respawnReport.enemies.0.last_seen_y, 0.12, accuracy: 0.01)
     }
+
+    func testClearEnemiesRemovesStaleSlots() {
+        guard let engine = gank_engine_create() else {
+            XCTFail("Engine allocation failed")
+            return
+        }
+        defer { gank_engine_destroy(engine) }
+
+        for (i, name) in ["axe", "pudge", "nevermore", "lina", "morphling"].enumerated() {
+            XCTAssertTrue(name.withCString { gank_engine_register_enemy(engine, Int32(i), $0, 1.0, nil, 0, 0) })
+        }
+        // Shrink roster to 1 hero after clearing
+        gank_engine_clear_enemies(engine)
+        XCTAssertTrue("axe".withCString { gank_engine_register_enemy(engine, 0, $0, 1.0, nil, 0, 0) })
+
+        var snap = GankMatchSnapshot(
+            clock_time: 100.0, paused: false, daytime: true, nightstalker_night: false,
+            team_is_radiant: true, local_hero_alive: true, local_hp_percent: 1.0,
+            local_mana_percent: 1.0, local_level: 5, has_tp_ready: true,
+            has_bkb_ready: false, has_escape_ready: false, has_local_pos: true,
+            local_pos_x: 0.5, local_pos_y: 0.5
+        )
+        var out = GankAssessment()
+        XCTAssertTrue(gank_engine_evaluate(engine, &snap, 12.0, &out))
+        XCTAssertEqual(out.tracked_enemy_count, 1)
+    }
 }

@@ -52,6 +52,7 @@ public:
     MinimapTracker();
 
     void reset();
+    void clear_enemies();
 
     bool register_enemy(
         int slot,

@@ -221,7 +221,7 @@ final class LiveCoordinator: @unchecked Sendable {
         let newIDs = state.spectatorEnemies.map { $0.heroID }
         if newIDs != activeEnemyIDs {
             activeEnemyIDs = newIDs
-            engine.reset()
+            engine.clearEnemies()
             let baseDir = URL(fileURLWithPath: config.heroTemplateDir)
             for (idx, enemy) in state.spectatorEnemies.prefix(5).enumerated() {
                 let pngPath = baseDir.appendingPathComponent("\(enemy.heroID).png").path

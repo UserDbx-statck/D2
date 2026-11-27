@@ -116,6 +116,12 @@ void MinimapTracker::reset() {
     local_y_ = 0.5f;
 }
 
+void MinimapTracker::clear_enemies() {
+    for (auto& hero : enemies_) {
+        hero = TrackedHero{};
+    }
+}
+
 bool MinimapTracker::register_enemy(
     int slot,
     const std::string& name,

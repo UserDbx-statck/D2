@@ -76,6 +76,7 @@ typedef struct GankEngine GankEngine;
 GankEngine* gank_engine_create(void);
 void gank_engine_destroy(GankEngine* engine);
 void gank_engine_reset(GankEngine* engine);
+void gank_engine_clear_enemies(GankEngine* engine);
 
 // Register an enemy hero slot (0..4) with optional RGBA8888 template icon.
 // If rgba_data is NULL or width/height == 0, the hero can still be updated manually.
