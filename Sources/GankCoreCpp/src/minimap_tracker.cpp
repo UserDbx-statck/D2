@@ -72,82 +72,95 @@ TemplateIcon resize_template_icon(const TemplateIcon& src, int dst_w, int dst_h)
     return dst;
 }
 
-// Evaluate masked RGB normalized cross-correlation (returns [-1, 1]) at (ox, oy).
-float eval_masked_ncc(
+// Single-pass masked NCC + RGB similarity using precomputed template pixel lists.
+float eval_masked_ncc_fast(
     const uint8_t* frame_rgba,
     int frame_stride,
-    const TemplateIcon& tpl,
+    const std::vector<MaskedPixel>& pixels,
+    double mean_t,
+    double var_t,
     int ox,
-    int oy,
-    int pixel_step
+    int oy
 ) {
+    const size_t n = pixels.size();
+    if (n < 6) return -1.0f;
+
     double sum_f = 0.0;
-    double sum_t = 0.0;
-    int count = 0;
+    double sum_ff = 0.0;
+    double sum_ft = 0.0;
+    int color_l1 = 0;
 
-    for (int ty = 0; ty < tpl.height; ty += pixel_step) {
-        const uint8_t* f_row = frame_rgba + static_cast<size_t>(oy + ty) * static_cast<size_t>(frame_stride);
-        const uint8_t* t_row = tpl.rgba.data() + static_cast<size_t>(ty) * static_cast<size_t>(tpl.width) * 4;
-        for (int tx = 0; tx < tpl.width; tx += pixel_step) {
-            const uint8_t* tp = t_row + static_cast<size_t>(tx) * 4;
-            if (tp[3] <= 128) continue;
-            const uint8_t* fp = f_row + static_cast<size_t>(ox + tx) * 4;
-            // Luminance-weighted RGB sum
-            double fv = 0.299 * fp[0] + 0.587 * fp[1] + 0.114 * fp[2];
-            double tv = 0.299 * tp[0] + 0.587 * tp[1] + 0.114 * tp[2];
-            sum_f += fv;
-            sum_t += tv;
-            ++count;
-        }
+    for (size_t i = 0; i < n; ++i) {
+        const MaskedPixel& mp = pixels[i];
+        const uint8_t* fp = frame_rgba +
+                            static_cast<size_t>(oy + mp.y) * static_cast<size_t>(frame_stride) +
+                            static_cast<size_t>(ox + mp.x) * 4;
+        const double fv = 0.299 * fp[0] + 0.587 * fp[1] + 0.114 * fp[2];
+        sum_f += fv;
+        sum_ff += fv * fv;
+        sum_ft += fv * static_cast<double>(mp.lum);
+
+        color_l1 += std::abs(static_cast<int>(fp[0]) - static_cast<int>(mp.r)) +
+                    std::abs(static_cast<int>(fp[1]) - static_cast<int>(mp.g)) +
+                    std::abs(static_cast<int>(fp[2]) - static_cast<int>(mp.b));
     }
 
-    if (count < 6) {
-        return -1.0f;
+    const double dn = static_cast<double>(n);
+    const double color_sim = 1.0 - (static_cast<double>(color_l1) / (dn * 3.0 * 255.0));
+
+    const double mean_f = sum_f / dn;
+    const double var_f = sum_ff - dn * mean_f * mean_f;
+    if (var_f < 1e-6 || var_t < 1e-6) {
+        return static_cast<float>(std::max(0.0, color_sim));
     }
 
-    const double mean_f = sum_f / static_cast<double>(count);
-    const double mean_t = sum_t / static_cast<double>(count);
-
-    double num = 0.0;
-    double den_f = 0.0;
-    double den_t = 0.0;
-    double color_l1 = 0.0;
-
-    for (int ty = 0; ty < tpl.height; ty += pixel_step) {
-        const uint8_t* f_row = frame_rgba + static_cast<size_t>(oy + ty) * static_cast<size_t>(frame_stride);
-        const uint8_t* t_row = tpl.rgba.data() + static_cast<size_t>(ty) * static_cast<size_t>(tpl.width) * 4;
-        for (int tx = 0; tx < tpl.width; tx += pixel_step) {
-            const uint8_t* tp = t_row + static_cast<size_t>(tx) * 4;
-            if (tp[3] <= 128) continue;
-            const uint8_t* fp = f_row + static_cast<size_t>(ox + tx) * 4;
-
-            double fv = 0.299 * fp[0] + 0.587 * fp[1] + 0.114 * fp[2];
-            double tv = 0.299 * tp[0] + 0.587 * tp[1] + 0.114 * tp[2];
-            double df = fv - mean_f;
-            double dt = tv - mean_t;
-            num += df * dt;
-            den_f += df * df;
-            den_t += dt * dt;
-
-            color_l1 += std::abs(static_cast<int>(fp[0]) - static_cast<int>(tp[0])) +
-                        std::abs(static_cast<int>(fp[1]) - static_cast<int>(tp[1])) +
-                        std::abs(static_cast<int>(fp[2]) - static_cast<int>(tp[2]));
-        }
-    }
-
-    // Color similarity [0, 1] prevents grayscale-identical flat patches from false-matching.
-    const double color_sim = 1.0 - (color_l1 / (static_cast<double>(count) * 3.0 * 255.0));
-
-    if (den_f < 1e-6 || den_t < 1e-6) {
-        return static_cast<float>(color_sim);
-    }
-
-    const double ncc = num / std::sqrt(den_f * den_t);
+    const double cov = sum_ft - dn * mean_f * mean_t;
+    const double ncc = cov / std::sqrt(var_f * var_t);
     const double combined = 0.65 * std::max(0.0, ncc) + 0.35 * std::max(0.0, color_sim);
     return static_cast<float>(combined);
 }
 
 } // namespace
+
+void TemplateIcon::precompute() {
+    fine_pixels.clear();
+    coarse_pixels.clear();
+    if (!valid()) return;
+
+    const int coarse_step = (width >= 14 && height >= 14) ? 2 : 1;
+    double fine_sum = 0.0, fine_sum2 = 0.0;
+    double coarse_sum = 0.0, coarse_sum2 = 0.0;
+
+    for (int y = 0; y < height; ++y) {
+        const uint8_t* row = rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(width) * 4;
+        for (int x = 0; x < width; ++x) {
+            const uint8_t* p = row + static_cast<size_t>(x) * 4;
+            if (p[3] <= 128) continue;
+            const float lum = static_cast<float>(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]);
+            const MaskedPixel mp{static_cast<int16_t>(x), static_cast<int16_t>(y), p[0], p[1], p[2], lum};
+            fine_pixels.push_back(mp);
+            fine_sum += lum;
+            fine_sum2 += static_cast<double>(lum) * static_cast<double>(lum);
+
+            if ((y % coarse_step) == 0 && (x % coarse_step) == 0) {
+                coarse_pixels.push_back(mp);
+                coarse_sum += lum;
+                coarse_sum2 += static_cast<double>(lum) * static_cast<double>(lum);
+            }
+        }
+    }
+
+    if (!fine_pixels.empty()) {
+        const double dn = static_cast<double>(fine_pixels.size());
+        fine_mean_t = fine_sum / dn;
+        fine_var_t = std::max(0.0, fine_sum2 - dn * fine_mean_t * fine_mean_t);
+    }
+    if (!coarse_pixels.empty()) {
+        const double dn = static_cast<double>(coarse_pixels.size());
+        coarse_mean_t = coarse_sum / dn;
+        coarse_var_t = std::max(0.0, coarse_sum2 - dn * coarse_mean_t * coarse_mean_t);
+    }
+}
 
 MinimapTracker::MinimapTracker() {
     reset();
@@ -169,12 +182,15 @@ void MinimapTracker::reset() {
     local_seen_ = false;
     local_x_ = 0.5f;
     local_y_ = 0.5f;
+    locked_scale_idx_ = -1;
+    frame_counter_ = 0;
 }
 
 void MinimapTracker::clear_enemies() {
     for (auto& hero : enemies_) {
         hero = TrackedHero{};
     }
+    locked_scale_idx_ = -1;
 }
 
 bool MinimapTracker::register_enemy(
@@ -203,18 +219,20 @@ bool MinimapTracker::register_enemy(
         hero.icon.width = width;
         hero.icon.height = height;
         hero.icon.rgba.assign(rgba, rgba + bytes);
+        hero.icon.precompute();
 
-        // Precompute 3 scales (0.75x, 1.0x, 1.35x) to automatically adapt to Dota 2's minimap hero icon size slider.
+        // Precompute 3 scales (1.0x, 0.78x, 1.30x) and pre-index masked pixels for fast 1-pass NCC.
         hero.multi_scale_icons.clear();
         hero.multi_scale_icons.push_back(hero.icon);
-        if (width >= 16 && height >= 16) {
-            const float scales[2] = {0.75f, 1.35f};
+        if (width >= 14 && height >= 14) {
+            const float scales[2] = {0.78f, 1.30f};
             for (float s : scales) {
                 int sw = static_cast<int>(std::lround(static_cast<float>(width) * s));
                 int sh = static_cast<int>(std::lround(static_cast<float>(height) * s));
-                if (sw >= 12 && sw <= 48 && sw != width) {
+                if (sw >= 10 && sw <= 40 && sw != width) {
                     TemplateIcon scaled = resize_template_icon(hero.icon, sw, sh);
                     if (scaled.valid()) {
+                        scaled.precompute();
                         hero.multi_scale_icons.push_back(std::move(scaled));
                     }
                 }
@@ -232,6 +250,7 @@ bool MinimapTracker::register_local_template(const uint8_t* rgba, int width, int
     local_icon_.width = width;
     local_icon_.height = height;
     local_icon_.rgba.assign(rgba, rgba + bytes);
+    local_icon_.precompute();
     return true;
 }
 
@@ -244,14 +263,13 @@ MatchResult MinimapTracker::find_template(
     float threshold
 ) const {
     MatchResult best;
-    if (!tpl.valid() || frame_w < tpl.width || frame_h < tpl.height) {
+    if (!tpl.valid() || tpl.fine_pixels.size() < 6 || frame_w < tpl.width || frame_h < tpl.height) {
         return best;
     }
 
     const int max_x = frame_w - tpl.width;
     const int max_y = frame_h - tpl.height;
-    const int coarse_step = (frame_w >= 160 && frame_h >= 160) ? 2 : 1;
-    const int tpl_coarse_step = (tpl.width >= 16 && tpl.height >= 16) ? 2 : 1;
+    const int coarse_step = (frame_w >= 140 && frame_h >= 140) ? 2 : 1;
 
     int best_x = 0;
     int best_y = 0;
@@ -259,13 +277,22 @@ MatchResult MinimapTracker::find_template(
 
     for (int y = 0; y <= max_y; y += coarse_step) {
         for (int x = 0; x <= max_x; x += coarse_step) {
-            const float s = eval_masked_ncc(frame_rgba, stride_bytes, tpl, x, y, tpl_coarse_step);
+            const float s = eval_masked_ncc_fast(
+                frame_rgba, stride_bytes,
+                tpl.coarse_pixels, tpl.coarse_mean_t, tpl.coarse_var_t,
+                x, y
+            );
             if (s > best_coarse) {
                 best_coarse = s;
                 best_x = x;
                 best_y = y;
             }
         }
+    }
+
+    // Early reject if coarse peak is far below threshold
+    if (best_coarse < threshold - 0.14f) {
+        return best;
     }
 
     // Fine 5x5 refinement around coarse peak with full pixel density.
@@ -279,7 +306,11 @@ MatchResult MinimapTracker::find_template(
 
     for (int y = ry0; y <= ry1; ++y) {
         for (int x = rx0; x <= rx1; ++x) {
-            const float s = eval_masked_ncc(frame_rgba, stride_bytes, tpl, x, y, 1);
+            const float s = eval_masked_ncc_fast(
+                frame_rgba, stride_bytes,
+                tpl.fine_pixels, tpl.fine_mean_t, tpl.fine_var_t,
+                x, y
+            );
             if (s > best_fine) {
                 best_fine = s;
                 fine_x = x;
@@ -368,17 +399,29 @@ bool MinimapTracker::process_frame_rgba(
         }
     }
 
+    ++frame_counter_;
+    const bool probe_all_scales = (locked_scale_idx_ < 0) || ((frame_counter_ % 30) == 0);
+
     for (auto& hero : enemies_) {
         if (!hero.configured || !hero.icon.valid()) continue;
         MatchResult best;
         if (hero.multi_scale_icons.empty()) {
             best = find_template(rgba, width, height, stride_bytes, hero.icon, clamped_thresh);
+        } else if (!probe_all_scales && locked_scale_idx_ < static_cast<int>(hero.multi_scale_icons.size())) {
+            best = find_template(rgba, width, height, stride_bytes,
+                                 hero.multi_scale_icons[static_cast<size_t>(locked_scale_idx_)], clamped_thresh);
         } else {
-            for (const auto& tpl : hero.multi_scale_icons) {
-                MatchResult cand = find_template(rgba, width, height, stride_bytes, tpl, clamped_thresh);
+            int best_idx = -1;
+            for (size_t idx = 0; idx < hero.multi_scale_icons.size(); ++idx) {
+                MatchResult cand = find_template(rgba, width, height, stride_bytes,
+                                                 hero.multi_scale_icons[idx], clamped_thresh);
                 if (cand.found && (!best.found || cand.score > best.score)) {
                     best = cand;
+                    best_idx = static_cast<int>(idx);
                 }
+            }
+            if (best.found && best.score >= clamped_thresh + 0.03f && best_idx >= 0) {
+                locked_scale_idx_ = best_idx;
             }
         }
         update_enemy_state(hero, best.found, best.norm_x, best.norm_y, best.score, clock_time, paused);

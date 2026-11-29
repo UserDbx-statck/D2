@@ -1,5 +1,5 @@
 {
-  "captureFPS": 3.0,
+  "captureFPS": 2.0,
   "captureTargetWindow": true,
   "codexAttachMinimapImage": false,
   "codexCooldownSeconds": 14.0,
@@ -55,8 +55,8 @@
   "targetWindowName": "dota",
   "teamIsRadiant": true,
   "telemetryLogDir": "Logs",
-  "templateIconSize": 26,
-  "topBarDeadDetectionEnabled": true,
+  "templateIconSize": 16,
+  "topBarDeadDetectionEnabled": false,
   "unreliableGoldWarnThreshold": 1000,
   "voiceAlertsEnabled": true
 }

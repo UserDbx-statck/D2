@@ -10,16 +10,33 @@
 
 namespace gank {
 
+struct MaskedPixel {
+    int16_t x;
+    int16_t y;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    float lum;
+};
+
 struct TemplateIcon {
     int width = 0;
     int height = 0;
-    // Downsampled grayscale or RGB channels + alpha mask (> 128)
     std::vector<uint8_t> rgba;
+    // Precomputed masked pixel lists for 1-pass fast NCC (coarse step 2 & full step 1)
+    std::vector<MaskedPixel> fine_pixels;
+    std::vector<MaskedPixel> coarse_pixels;
+    double fine_mean_t = 0.0;
+    double fine_var_t = 0.0;
+    double coarse_mean_t = 0.0;
+    double coarse_var_t = 0.0;
 
     bool valid() const {
         return width >= 4 && height >= 4 &&
                rgba.size() == static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
     }
+
+    void precompute();
 };
 
 struct MatchResult {
@@ -126,6 +143,9 @@ private:
     bool local_seen_ = false;
     float local_x_ = 0.5f;
     float local_y_ = 0.5f;
+    // Auto-locked scale index across all 5 enemies (0, 1, or 2; -1 = unlocked)
+    int locked_scale_idx_ = -1;
+    uint64_t frame_counter_ = 0;
 };
 
 } // namespace gank

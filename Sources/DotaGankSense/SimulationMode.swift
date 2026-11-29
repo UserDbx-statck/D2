@@ -31,6 +31,7 @@ enum SimulationMode {
         blitIcon(into: &frame1, mapSize: Int(mapSize), icon: tplSF, iconSize: Int(iconSize), cx: 80, cy: 80)
         blitIcon(into: &frame1, mapSize: Int(mapSize), icon: tplBH, iconSize: Int(iconSize), cx: 112, cy: 104)
 
+        let t0 = Date()
         let ok1 = engine.processMinimapRGBA(
             rgba: frame1,
             width: mapSize,
@@ -40,6 +41,8 @@ enum SimulationMode {
             paused: false,
             threshold: 0.72
         )
+        let ms1 = Date().timeIntervalSince(t0) * 1000.0
+        print(String(format: "[Simulate] Frame 1 (multi-scale probe) elapsed: %.2f ms", ms1))
 
         var match = MatchState()
         match.clockTime = 600.0

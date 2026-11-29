@@ -15,6 +15,10 @@ final class LiveCoordinator: @unchecked Sendable {
     private let voice = VoiceNotifier()
 
     private let stateQueue = DispatchQueue(label: "dota.ganksense.coordinator")
+    private let frameGateLock = NSLock()
+    private var isProcessingMinimap = false
+    private var lastUIUpdateWallTime: TimeInterval = 0
+    private var lastUIRiskLevel: RiskLevel = .low
     private var currentMatch = MatchState()
     private var activeEnemyIDs: [String] = []
     private var aiInFlight = false
@@ -255,7 +259,20 @@ final class LiveCoordinator: @unchecked Sendable {
     }
 
     private func handleMinimapFrame(_ frame: RGBAImage) {
+        frameGateLock.lock()
+        if isProcessingMinimap {
+            frameGateLock.unlock()
+            return // drop frame under backpressure to keep game & CPU smooth
+        }
+        isProcessingMinimap = true
+        frameGateLock.unlock()
+
         stateQueue.async {
+            defer {
+                self.frameGateLock.lock()
+                self.isProcessingMinimap = false
+                self.frameGateLock.unlock()
+            }
             let snap = self.currentMatch
             _ = self.engine.processMinimapRGBA(
                 rgba: frame.rgba,
@@ -293,15 +310,24 @@ final class LiveCoordinator: @unchecked Sendable {
             ? (currentMatch.spectatorEnemies.isEmpty ? "录像模式：暂未收到敌方阵容" : "录像阵容已自动同步")
             : nil
         let latestTimingMsg = timingAlerts.last?.messageZH
-        DispatchQueue.main.async {
-            self.overlay.model.report = report
-            self.overlay.model.localHeroNameZH = localHeroZH
-            self.overlay.model.rosterHint = rosterHint
-            self.overlay.model.unreliableGold = unreliableGold
-            self.overlay.model.nextObjectiveText = nextObj
-            self.overlay.model.roshanText = roshSummary
-            if let msg = latestTimingMsg {
-                self.overlay.model.latestTimingAlert = msg
+
+        // Throttle SwiftUI / transparent NSPanel redraws to <= 2 Hz (or immediate on risk escalation)
+        // to avoid forcing macOS WindowServer to re-composite the Dota 2 Metal surface on every tick.
+        let nowWall = Date().timeIntervalSince1970
+        let riskEscalated = report.riskLevel.rawValue > lastUIRiskLevel.rawValue
+        if (nowWall - lastUIUpdateWallTime) >= 0.50 || riskEscalated || latestTimingMsg != nil {
+            lastUIUpdateWallTime = nowWall
+            lastUIRiskLevel = report.riskLevel
+            DispatchQueue.main.async {
+                self.overlay.model.report = report
+                self.overlay.model.localHeroNameZH = localHeroZH
+                self.overlay.model.rosterHint = rosterHint
+                self.overlay.model.unreliableGold = unreliableGold
+                self.overlay.model.nextObjectiveText = nextObj
+                self.overlay.model.roshanText = roshSummary
+                if let msg = latestTimingMsg {
+                    self.overlay.model.latestTimingAlert = msg
+                }
             }
         }
 

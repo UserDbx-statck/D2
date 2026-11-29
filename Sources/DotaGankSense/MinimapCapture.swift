@@ -131,7 +131,8 @@ final class MinimapCapture: NSObject, SCStreamOutput {
         let config = SCStreamConfiguration()
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
-        config.queueDepth = 2
+        config.queueDepth = 1
+        config.showsCursor = false
 
         let cropX = max(0.0, min(roi.x, 0.95)) * sourceWidth
         let cropY = max(0.0, min(roi.y, 0.95)) * sourceHeight
@@ -139,9 +140,9 @@ final class MinimapCapture: NSObject, SCStreamOutput {
         let cropH = max(32.0, min(roi.height * sourceHeight, sourceHeight - cropY))
 
         config.sourceRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
-        // Normalize output size to <= 256x256 for fast C++ template matching.
-        let targetW = min(256, Int(cropW))
-        let targetH = min(256, Int(cropH))
+        // Normalize output size to <= 160x160 to minimize WindowServer GPU readback & CPU matching cost.
+        let targetW = min(160, Int(cropW))
+        let targetH = min(160, Int(cropH))
         config.width = max(32, targetW)
         config.height = max(32, targetH)
 

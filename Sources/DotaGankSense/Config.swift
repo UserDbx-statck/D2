@@ -40,11 +40,11 @@ struct EnemyHeroConfig: Codable, Equatable {
 struct AppConfig: Codable {
     var gsiPort: UInt16 = 3001
     var teamIsRadiant: Bool = true
-    var captureFPS: Double = 3.0
+    var captureFPS: Double = 2.0
     var matchThreshold: Float = 0.74
-    /// Target square pixel size when resizing loaded hero icon PNGs for the 256x256 minimap frame.
-    /// C++ tracker automatically searches 0.75x / 1.0x / 1.35x around this size (default 26 -> covers ~20px, 26px, 35px).
-    var templateIconSize: Int = 26
+    /// Target square pixel size when resizing loaded hero icon PNGs for the 160x160 minimap frame.
+    /// C++ tracker automatically searches 0.78x / 1.0x / 1.30x around this size (default 16 -> covers ~12px, 16px, 21px).
+    var templateIconSize: Int = 16
     /// When true, ScreenCaptureKit locks onto the Dota 2 application window (ideal for macOS Windowed mode)
     /// and applies `minimapROI` relative to the game window frame; falls back to main display if not found.
     var captureTargetWindow: Bool = true
@@ -74,8 +74,8 @@ struct AppConfig: Codable {
     /// Compact 156x156 tactical mini-radar embedded inside the HUD window.
     var hudMiniRadarEnabled: Bool = true
 
-    /// Top-bar enemy portrait grayscale dead/respawn detector (reduces false alarms from dead enemies).
-    var topBarDeadDetectionEnabled: Bool = true
+    /// Top-bar enemy portrait grayscale dead/respawn detector (disabled by default to keep only 1 SCStream for max game FPS).
+    var topBarDeadDetectionEnabled: Bool = false
     /// Optional explicit ROI for enemy 5-portrait top bar; nil auto-picks Radiant/Dire side default.
     var enemyTopBarROI: NormalizedRect? = nil
     var deadPortraitSaturationThreshold: Float = 0.11
