@@ -19,6 +19,8 @@ final class LiveCoordinator: @unchecked Sendable {
     private var isProcessingMinimap = false
     private var lastUIUpdateWallTime: TimeInterval = 0
     private var lastUIRiskLevel: RiskLevel = .low
+    private let sessionStartWallTime: TimeInterval = Date().timeIntervalSince1970
+    private var lastGSIPacketWallTime: TimeInterval = 0
     private var currentMatch = MatchState()
     private var activeEnemyIDs: [String] = []
     private var aiInFlight = false
@@ -214,6 +216,7 @@ final class LiveCoordinator: @unchecked Sendable {
 
     private func handleGSIUpdate(_ state: MatchState) {
         stateQueue.async {
+            self.lastGSIPacketWallTime = Date().timeIntervalSince1970
             self.currentMatch = state
             if state.isSpectatorMode && !state.spectatorEnemies.isEmpty {
                 self.syncSpectatorEnemyRoster(state)
@@ -272,6 +275,13 @@ final class LiveCoordinator: @unchecked Sendable {
                 self.frameGateLock.lock()
                 self.isProcessingMinimap = false
                 self.frameGateLock.unlock()
+            }
+            // When GSI is disabled/absent (> 3s without packets), advance clockTime using local wall clock
+            // so minimap disappearance timers (missing_seconds) and ghost badges still work smoothly.
+            let nowWall = Date().timeIntervalSince1970
+            if nowWall - self.lastGSIPacketWallTime > 3.0 {
+                self.currentMatch.clockTime = max(1.0, nowWall - self.sessionStartWallTime)
+                self.currentMatch.paused = false
             }
             let snap = self.currentMatch
             _ = self.engine.processMinimapRGBA(

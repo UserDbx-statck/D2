@@ -257,17 +257,15 @@ final class GSIServer {
         "DotaGankSense GSI"
         {
             "uri"           "http://127.0.0.1:\(port)/"
-            "timeout"       "5.0"
-            "buffer"        "0.1"
-            "throttle"      "0.2"
+            "timeout"       "1.0"
+            "buffer"        "0.5"
+            "throttle"      "1.0"
             "heartbeat"     "15.0"
             "data"
             {
-                "provider"      "1"
                 "map"           "1"
                 "player"        "1"
                 "hero"          "1"
-                "abilities"     "1"
                 "items"         "1"
             }
         }
